@@ -1,0 +1,64 @@
+using Zimo.Core.Numerics;
+
+namespace Zimo.Core.Geometry;
+
+public readonly record struct Obb2d
+{
+    public Pose2d Pose { get; }
+    public double HalfLength { get; }
+    public double HalfWidth { get; }
+
+    public Obb2d(Pose2d pose, double halfLength, double halfWidth)
+    {
+        if (!double.IsFinite(pose.X)
+            || !double.IsFinite(pose.Y)
+            || !double.IsFinite(pose.Theta))
+            throw new ArgumentException("Invalid pose.", nameof(pose));
+        if (!double.IsFinite(halfLength) || halfLength < 0)
+            throw new ArgumentOutOfRangeException(nameof(halfLength));
+        if (!double.IsFinite(halfWidth) || halfWidth < 0)
+            throw new ArgumentOutOfRangeException(nameof(halfWidth));
+        Pose = pose;
+        HalfLength = halfLength;
+        HalfWidth = halfWidth;
+    }
+
+    public bool Contains(Point2d point)
+    {
+        var local = Pose.TransformPointInverse(point);
+        return Math.Abs(local.X) <= HalfLength 
+                && Math.Abs(local.Y) <= HalfWidth;
+    }
+
+    public Aabb2d GetAabb()
+    {
+        var absSinTheta = Math.Abs(Pose.SinTheta);
+        var absCosTheta = Math.Abs(Pose.CosTheta);
+        var halfExtentX = absCosTheta * HalfLength + absSinTheta * HalfWidth;
+        var halfExtentY = absSinTheta * HalfLength + absCosTheta * HalfWidth;
+        return new(
+            new(Pose.X - halfExtentX, Pose.Y - halfExtentY),
+            new(Pose.X + halfExtentX, Pose.Y + halfExtentY));
+    }
+
+    public bool Intersects(Obb2d other)
+    {
+        var dx = other.Pose.X - Pose.X;
+        var dy = other.Pose.Y - Pose.Y;
+        var absCosDelta = Math.Abs(
+            Pose.CosTheta * other.Pose.CosTheta
+            + Pose.SinTheta * other.Pose.SinTheta);
+        var absSinDelta = Math.Abs(
+            Pose.CosTheta * other.Pose.SinTheta
+            - Pose.SinTheta * other.Pose.CosTheta);
+        return
+            Math.Abs(dx * Pose.CosTheta + dy * Pose.SinTheta)
+                <= HalfLength + other.HalfLength * absCosDelta + other.HalfWidth * absSinDelta
+            && Math.Abs(-dx * Pose.SinTheta + dy * Pose.CosTheta)
+                <= HalfWidth + other.HalfLength * absSinDelta + other.HalfWidth * absCosDelta
+            && Math.Abs(dx * other.Pose.CosTheta + dy * other.Pose.SinTheta)
+                <= other.HalfLength + HalfLength * absCosDelta + HalfWidth * absSinDelta
+            && Math.Abs(-dx * other.Pose.SinTheta + dy * other.Pose.CosTheta)
+                <= other.HalfWidth + HalfLength * absSinDelta + HalfWidth * absCosDelta;
+    }
+}
