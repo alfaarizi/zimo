@@ -1,0 +1,31 @@
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<div @ref="_host" class="viewport"></div>
+
+@code {
+    private ElementReference _host;
+    private IJSObjectReference? _module;
+
+    protected override async Task OnAfterRenderAsync(
+        bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        _module = await JS.InvokeAsync<IJSObjectReference>(
+            "import", "./js/viewport.js");
+
+        await _module.InvokeVoidAsync("initialize", _host);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is null)
+            return;
+
+        await _module.InvokeVoidAsync("dispose", _host);
+        await _module.DisposeAsync();
+    }
+}
