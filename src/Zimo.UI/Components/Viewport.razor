@@ -1,31 +1,35 @@
 @using Microsoft.JSInterop
+@using Zimo.Visualization
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
-<div @ref="_host" class="viewport"></div>
+<div class="viewport" @ref="_host"></div>
 
 @code {
+    [Parameter, EditorRequired]
+    public VisualizationScene Scene { get; set; } = null!;
+
     private ElementReference _host;
-    private IJSObjectReference? _module;
+    private IJSObjectReference? _viewport;
 
-    protected override async Task OnAfterRenderAsync(
-        bool firstRender)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender)
-            return;
-
-        _module = await JS.InvokeAsync<IJSObjectReference>(
-            "import", "./js/viewport.js");
-
-        await _module.InvokeVoidAsync("initialize", _host);
+        if (firstRender)
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>(
+                "import", "./js/viewport.js");
+            _viewport = await module.InvokeAsync<IJSObjectReference>(
+                "initialize", _host);
+        }
+        if (_viewport is not null)
+            await _viewport.InvokeVoidAsync("setBoxes", Scene.Boxes);
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (_module is null)
+        if (_viewport is null)
             return;
-
-        await _module.InvokeVoidAsync("dispose", _host);
-        await _module.DisposeAsync();
+        await _viewport.InvokeVoidAsync("dispose");
+        await _viewport.DisposeAsync();
     }
 }

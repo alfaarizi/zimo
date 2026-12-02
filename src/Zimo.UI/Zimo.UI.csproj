@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Zimo.Core\Zimo.Core.csproj" />
+    <ProjectReference Include="..\Zimo.Visualization\Zimo.Visualization.csproj" />
   </ItemGroup>
 
 </Project>

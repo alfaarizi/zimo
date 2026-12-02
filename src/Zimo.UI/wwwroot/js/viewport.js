@@ -1,11 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-const viewports = new WeakMap();
+const OUTLINE_DRAW_MODE = 1;
 
 export function initialize(host) {
-    if (viewports.has(host)) return;
-
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xf5f6f8);
 
@@ -32,18 +30,13 @@ export function initialize(host) {
 
     scene.add(new THREE.AmbientLight(0xffffff, 1.5), light);
 
-    // Test geometry.
-    const vehicle = new THREE.Mesh(
-        new THREE.BoxGeometry(4.5, 2, 1.5),
-        new THREE.MeshStandardMaterial({ color: 0x527da5 })
-    );
-
-    vehicle.position.set(4, 2, 0.75);
-    scene.add(vehicle);
+    const geometry = new THREE.BoxGeometry(1, 1, 1);
+    const edges = new THREE.EdgesGeometry(geometry);
+    const objects = new Map();
 
     const render = () => renderer.render(scene, camera);
 
-    const observer = new ResizeObserver(() => {
+    function resize() {
         const width = host.clientWidth;
         const height = host.clientHeight;
 
@@ -54,24 +47,78 @@ export function initialize(host) {
         renderer.setSize(width, height, false);
 
         render();
-    });
+    }
 
+    function remove(id) {
+        const object = objects.get(id);
+        scene.remove(object);
+        object.material.dispose();
+        objects.delete(id);
+    }
+
+    function setBoxes(boxes) {
+        const activeIds = new Set();
+
+        for (const visual of boxes) {
+            activeIds.add(visual.id);
+
+            const isOutline = visual.style.drawMode === OUTLINE_DRAW_MODE;
+            let object = objects.get(visual.id);
+            if (object && Boolean(object.isLineSegments) !== isOutline) {
+                remove(visual.id);
+                object = null;
+            }
+
+            if (!object) {
+                object = isOutline
+                    ? new THREE.LineSegments(edges, new THREE.LineBasicMaterial())
+                    : new THREE.Mesh(geometry, new THREE.MeshStandardMaterial());
+                objects.set(visual.id, object);
+                scene.add(object);
+            }
+
+            object.position.set(
+                visual.box.pose.x,
+                visual.box.pose.y,
+                visual.height * 0.5);
+            object.rotation.z = visual.box.pose.theta;
+            object.scale.set(
+                visual.box.halfLength * 2,
+                visual.box.halfWidth * 2,
+                visual.height);
+            object.material.color.setHex(visual.style.color);
+        }
+
+        for (const id of objects.keys()) {
+            if (!activeIds.has(id))
+                remove(id);
+        }
+
+        render();
+    }
+
+    const observer = new ResizeObserver(resize);
     observer.observe(host);
-    controls.addEventListener('change', render);
 
-    viewports.set(host, () => {
+    controls.addEventListener('change', render);
+    controls.update();
+
+    resize();
+
+    function dispose() {
         observer.disconnect();
         controls.dispose();
+
+        for (const id of objects.keys())
+            remove(id);
+
         grid.dispose();
         axes.dispose();
-        vehicle.geometry.dispose();
-        vehicle.material.dispose();
+        edges.dispose();
+        geometry.dispose();
         renderer.dispose();
         renderer.domElement.remove();
-    });
-}
+    }
 
-export function dispose(host) {
-    viewports.get(host)?.();
-    viewports.delete(host);
+    return { setBoxes, dispose };
 }
