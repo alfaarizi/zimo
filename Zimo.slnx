@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Zimo.Core/Zimo.Core.csproj" />
+    <Project Path="src/Zimo.UI/Zimo.UI.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Zimo.Core.Tests/Zimo.Core.Tests.csproj" />
+  </Folder>
+</Solution>
