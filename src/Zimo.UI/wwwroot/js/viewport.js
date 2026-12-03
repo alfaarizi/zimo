@@ -1,9 +1,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { createPicker } from './picking.js';
 
-const WIREFRAME_FILL_MODE = 0;
+// pixels squared
+const CLICK_TOLERANCE_SQUARED = 16;
 
-export function initialize(host) {
+export function initialize(host, dotNetHelper) {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xf5f6f8);
 
@@ -13,9 +18,14 @@ export function initialize(host) {
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    host.appendChild(renderer.domElement);
 
-    const controls = new OrbitControls(camera, renderer.domElement);
+    const canvas = renderer.domElement;
+    host.appendChild(canvas);
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.listenToKeyEvents(host);
+    controls.screenSpacePanning = false;
+    controls.zoomToCursor = true;
 
     const grid = new THREE.GridHelper(40, 40, 0xaeb6bf, 0xd8dde3);
     grid.rotation.x = Math.PI / 2;
@@ -28,10 +38,26 @@ export function initialize(host) {
 
     const planeGeometry = new THREE.PlaneGeometry();
     const edgeGeometry = new THREE.EdgesGeometry(planeGeometry);
+
+    // Screen-space lines, as GL lines are one device pixel wide.
+    const outlineGeometry = new LineSegmentsGeometry()
+        .fromEdgesGeometry(edgeGeometry);
+    const outlineMaterial = new LineMaterial({
+        color: 0x2684ff,
+        linewidth: 2,
+        depthTest: false,
+        depthWrite: false
+    });
+
     const objects = new Map();
+    const drawOrder = [];
+    const selectionOutlines = [];
+    const pick = createPicker(camera, canvas);
+    const controller = new AbortController();
 
     let revision = 0;
     let frame = null;
+    let clickOrigin = null;
 
     function render() {
         frame = null;
@@ -46,11 +72,12 @@ export function initialize(host) {
         const width = host.clientWidth;
         const height = host.clientHeight;
 
-        if (!width || !height) return;
+        if (!width || !height)
+            return;
 
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
-        renderer.setSize(width, height, false);
+        renderer.setSize(width, height);
 
         requestRender();
     }
@@ -61,41 +88,61 @@ export function initialize(host) {
         objects.delete(id);
     }
 
-    function setBoxes(boxes) {
+    function invoke(method, ...args) {
+        dotNetHelper
+            .invokeMethodAsync(method, ...args).catch(console.error);
+    }
+
+    function setBoxes(boxes, selectedIds) {
         revision++;
+        drawOrder.length = 0;
 
-        boxes.sort((a, b) => a.style.zIndex - b.style.zIndex);
+        boxes
+            .sort((a, b) => a.style.zIndex - b.style.zIndex);
 
-        let renderOrder = 0;
         for (const { id, box, style } of boxes) {
-            const isWireframe = style.fillMode === WIREFRAME_FILL_MODE;
+            const isWireframe = style.fillMode === 'Wireframe';
             let object = objects.get(id);
 
             if (!object || Boolean(object.isLineSegments) !== isWireframe) {
-                if (object) remove(id, object);
+                if (object)
+                    remove(id, object);
+
+                const material = isWireframe
+                    ? new THREE.LineBasicMaterial()
+                    : new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+
+                // draw in order rather than by depth.
+                material.depthTest = false;
+                material.depthWrite = false;
 
                 object = isWireframe
-                    ? new THREE.LineSegments(edgeGeometry, new THREE.LineBasicMaterial())
-                    : new THREE.Mesh(planeGeometry, new THREE.MeshBasicMaterial({
-                        side: THREE.DoubleSide
-                    }));
-
-                object.material.depthTest = false;
-                object.material.depthWrite = false;
+                    ? new THREE.LineSegments(edgeGeometry, material)
+                    : new THREE.Mesh(planeGeometry, material);
                 object.matrixAutoUpdate = false;
+                object.name = id;
 
                 objects.set(id, object);
                 scene.add(object);
             }
 
-            object.position.set(box.pose.x, box.pose.y, 0);
-            object.rotation.z = box.pose.theta;
-            object.scale.set(box.halfLength * 2, box.halfWidth * 2, 1);
-            object.updateMatrix();
+            const { pose, halfLength, halfWidth } = box;
+            const length = 2 * halfLength;
+            const width = 2 * halfWidth;
+
+            object.matrix.set(
+                pose.cosTheta * length, -pose.sinTheta * width, 0, pose.x,
+                pose.sinTheta * length, pose.cosTheta * width, 0, pose.y,
+                0, 0, 1, 0,
+                0, 0, 0, 1);
+
+            object.matrixWorldNeedsUpdate = true;
 
             object.material.color.setHex(style.color);
-            object.renderOrder = renderOrder++;
+            object.renderOrder = drawOrder.length;
+            object.userData.box = box;
             object.userData.revision = revision;
+            drawOrder.push(object);
         }
 
         for (const [id, object] of objects) {
@@ -103,8 +150,85 @@ export function initialize(host) {
                 remove(id, object);
         }
 
+        setSelection(selectedIds);
+    }
+
+    function setSelection(selectedIds) {
+        for (const outline of selectionOutlines)
+            outline.visible = false;
+        selectionOutlines.length = 0;
+
+        for (const id of selectedIds) {
+            const object = objects.get(id);
+            if (!object)
+                continue;
+
+            let outline = object.userData.outline;
+            if (!outline) {
+                outline = new LineSegments2(outlineGeometry, outlineMaterial);
+                outline.renderOrder = Number.MAX_SAFE_INTEGER;
+                object.userData.outline = outline;
+                object.add(outline);
+            }
+            outline.visible = true;
+            selectionOutlines.push(outline);
+        }
+
         requestRender();
     }
+
+    function onPointerDown(event) {
+        clickOrigin = {
+            x: event.clientX,
+            y: event.clientY
+        };
+    }
+
+    function onPointerMove(event) {
+        if (!clickOrigin)
+            return;
+
+        const dx = event.clientX - clickOrigin.x;
+        const dy = event.clientY - clickOrigin.y;
+        if (dx * dx + dy * dy > CLICK_TOLERANCE_SQUARED)
+            clickOrigin = null;
+    }
+
+    function onClick(event) {
+        if (!clickOrigin)
+            return;
+
+        const id = pick(event, drawOrder);
+        if (id === undefined)
+            return;
+
+        const operation = event.ctrlKey || event.metaKey
+            ? 'Toggle'
+            : event.shiftKey ? 'Add' : 'Replace';
+        invoke('Select', id === null ? [] : [id], operation, id);
+    }
+
+    function onKeyDown(event) {
+        switch (event.key) {
+            case 'Escape':
+                invoke('Select', [], 'Replace', null);
+                break;
+            case 'a':
+            case 'A':
+                if (!event.ctrlKey && !event.metaKey)
+                    return;
+                invoke('SelectAll');
+                break;
+            default: return;
+        }
+        event.preventDefault();
+    }
+
+    const { signal } = controller;
+    canvas.addEventListener('pointerdown', onPointerDown, { signal });
+    canvas.addEventListener('pointermove', onPointerMove, { signal });
+    canvas.addEventListener('click', onClick, { signal });
+    host.addEventListener('keydown', onKeyDown, { signal });
 
     const observer = new ResizeObserver(resize);
     observer.observe(host);
@@ -115,8 +239,10 @@ export function initialize(host) {
 
     function dispose() {
         observer.disconnect();
+        controller.abort();
 
-        if (frame !== null) cancelAnimationFrame(frame);
+        if (frame !== null)
+            cancelAnimationFrame(frame);
 
         controls.removeEventListener('change', requestRender);
         controls.dispose();
@@ -128,9 +254,11 @@ export function initialize(host) {
         axes.dispose();
         edgeGeometry.dispose();
         planeGeometry.dispose();
+        outlineGeometry.dispose();
+        outlineMaterial.dispose();
         renderer.dispose();
-        renderer.domElement.remove();
+        canvas.remove();
     }
 
-    return { setBoxes, dispose };
+    return { setBoxes, setSelection, dispose };
 }

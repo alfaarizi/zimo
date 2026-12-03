@@ -1,0 +1,142 @@
+@using Zimo.UI.Selection
+@using Zimo.Visualization
+@inject IJSRuntime JS
+@implements IDisposable
+
+<div class="scene-tree" @ref="_host">
+    <FluentTreeView Size="TreeSize.Small"
+                    aria-label="Scene"
+                    aria-multiselectable="true">
+        @RenderNode(_hierarchy.Root)
+    </FluentTreeView>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Scene Scene { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public SelectionModel Selection { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback SelectionChanged { get; set; }
+
+    private readonly SceneHierarchy _hierarchy = new();
+
+    private ElementReference _host;
+    private IJSInProcessObjectReference? _tree;
+    private DotNetObjectReference<SceneTree>? _dotNetHelper;
+
+    private (Scene? Scene, long Version) _lastSyncedScene;
+    private (SelectionModel? Selection, long Version) _lastRenderedSelection;
+
+    private long _lastRenderedHierarchyVersion;
+    private string? _lastRevealedId;
+    private bool _disposed;
+
+    protected override void OnParametersSet()
+    {
+        if (_lastSyncedScene != (Scene, Scene.MembershipVersion))
+        {
+            _lastSyncedScene = (Scene, Scene.MembershipVersion);
+            _hierarchy.Rebuild(Scene.Boxes.Select(box => box.Id));
+        }
+        // Revealing the active object expands before rendering, scrolls after.
+        if (Selection.ActiveId is { } activeId && activeId != _lastRevealedId)
+            _hierarchy.ExpandAncestors(activeId);
+    }
+
+    protected override bool ShouldRender()
+        => _lastRenderedSelection != (Selection, Selection.Version)
+            || _lastRenderedHierarchyVersion != _hierarchy.Version;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        _lastRenderedSelection = (Selection, Selection.Version);
+        _lastRenderedHierarchyVersion = _hierarchy.Version;
+
+        if (firstRender)
+        {
+            using var module = await JS.InvokeAsync<IJSInProcessObjectReference>(
+                "import", "./js/scene-tree.js");
+            if (_disposed)
+                return;
+            _dotNetHelper = DotNetObjectReference.Create(this);
+            _tree = module.Invoke<IJSInProcessObjectReference>(
+                "initialize", _host, _dotNetHelper);
+        }
+
+        if (_tree is not null && _lastRevealedId != Selection.ActiveId)
+        {
+            _lastRevealedId = Selection.ActiveId;
+            if (_lastRevealedId is not null)
+                _tree.InvokeVoid("scrollIntoView", _lastRevealedId);
+        }
+    }
+
+    [JSInvokable]
+    public Task Select(
+        string[] ids,
+        SelectionOperation operation,
+        string? activeId)
+        => Commit(Selection.Select(ids, operation, activeId));
+
+    [JSInvokable]
+    public Task SelectAll()
+        => Commit(Selection.SelectAll());
+
+    private Task Commit(bool changed)
+    {
+        if (!changed)
+            return Task.CompletedTask;
+        StateHasChanged();
+        return SelectionChanged.InvokeAsync();
+    }
+
+    private RenderFragment RenderNode(SceneNode node) =>
+        @<FluentTreeItem
+            @key="node.Path"
+            Size="TreeSize.Small"
+            Text="@node.Name"
+            IconStart="@IconFor(node)"
+            Expanded="@_hierarchy.IsExpanded(node)"
+            ExpandedChanged="@(expanded => _hierarchy.SetExpanded(node, expanded))"
+            data-path="@node.Path"
+            aria-selected="@AriaSelected(node)">
+            @if (_hierarchy.IsExpanded(node))
+            {
+                foreach (var child in node.Children)
+                {
+                    @RenderNode(child)
+                }
+            }
+            else if (node.Children.Count > 0)
+            {
+                @* Stands in for unrendered children, so the chevron shows. *@
+                <fluent-tree-item hidden></fluent-tree-item>
+            }
+        </FluentTreeItem>;
+
+    private Icon IconFor(SceneNode node)
+    {
+        if (node == _hierarchy.Root)
+            return new Icons.Regular.Size16.Globe();
+        if (Scene.Contains(node.Path))
+            return new Icons.Regular.Size16.Square();
+        return _hierarchy.IsExpanded(node)
+            ? new Icons.Regular.Size16.FolderOpen()
+            : new Icons.Regular.Size16.Folder();
+    }
+
+    private string? AriaSelected(SceneNode node)
+        => !Scene.Contains(node.Path) ? null
+            : Selection.SelectedIds.Contains(node.Path) ? "true" : "false";
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _tree?.InvokeVoid("dispose");
+        _tree?.Dispose();
+        _dotNetHelper?.Dispose();
+    }
+}

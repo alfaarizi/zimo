@@ -1,35 +1,81 @@
-@using Microsoft.JSInterop
+@using Zimo.UI.Selection
 @using Zimo.Visualization
 @inject IJSRuntime JS
-@implements IAsyncDisposable
+@implements IDisposable
 
-<div class="viewport" @ref="_host"></div>
+<div class="viewport"
+     tabindex="0"
+     aria-label="Scene viewport"
+     @ref="_host"></div>
 
 @code {
     [Parameter, EditorRequired]
     public Scene Scene { get; set; } = null!;
 
+    [Parameter, EditorRequired]
+    public SelectionModel Selection { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback SelectionChanged { get; set; }
+
     private ElementReference _host;
-    private IJSObjectReference? _viewport;
+    private IJSInProcessObjectReference? _viewport;
+    private DotNetObjectReference<Viewport>? _dotNetHelper;
+
+    private (Scene? Scene, long Version) _lastSyncedScene;
+    private (SelectionModel? Selection, long Version) _lastSyncedSelection;
+    private bool _disposed;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
-            await using var module = await JS.InvokeAsync<IJSObjectReference>(
+            using var module = await JS.InvokeAsync<IJSInProcessObjectReference>(
                 "import", "./js/viewport.js");
-            _viewport = await module.InvokeAsync<IJSObjectReference>(
-                "initialize", _host);
+            if (_disposed)
+                return;
+            _dotNetHelper = DotNetObjectReference.Create(this);
+            _viewport = module.Invoke<IJSInProcessObjectReference>(
+                "initialize", _host, _dotNetHelper);
         }
-        if (_viewport is not null)
-            await _viewport.InvokeVoidAsync("setBoxes", Scene.Boxes);
-    }
 
-    public async ValueTask DisposeAsync()
-    {
         if (_viewport is null)
             return;
-        await _viewport.InvokeVoidAsync("dispose");
-        await _viewport.DisposeAsync();
+
+        if (_lastSyncedScene != (Scene, Scene.Version))
+            _viewport.InvokeVoid(
+                "setBoxes", Scene.Boxes, Selection.SelectedIds);
+        else if (_lastSyncedSelection != (Selection, Selection.Version))
+            _viewport.InvokeVoid("setSelection", Selection.SelectedIds);
+
+        _lastSyncedScene = (Scene, Scene.Version);
+        _lastSyncedSelection = (Selection, Selection.Version);
+    }
+
+    [JSInvokable]
+    public Task Select(
+        string[] ids,
+        SelectionOperation operation,
+        string? activeId)
+        => Commit(Selection.Select(ids, operation, activeId));
+
+    [JSInvokable]
+    public Task SelectAll()
+        => Commit(Selection.SelectAll());
+
+    private Task Commit(bool changed)
+    {
+        if (!changed)
+            return Task.CompletedTask;
+        StateHasChanged();
+        return SelectionChanged.InvokeAsync();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _viewport?.InvokeVoid("dispose");
+        _viewport?.Dispose();
+        _dotNetHelper?.Dispose();
     }
 }

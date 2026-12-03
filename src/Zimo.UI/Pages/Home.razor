@@ -1,14 +1,31 @@
 ﻿@page "/"
 @using Zimo.Core.Geometry
 @using Zimo.UI.Components
+@using Zimo.UI.Selection
 @using Zimo.Visualization
 
 <PageTitle>Zimo</PageTitle>
 
-<Viewport Scene="@_scene" />
+<div class="workspace">
+    <aside class="sidebar">
+        <SceneTree Scene="@_scene"
+                   Selection="@_selection"
+                   SelectionChanged="StateHasChanged" />
+    </aside>
+    <Viewport Scene="@_scene"
+              Selection="@_selection"
+              SelectionChanged="StateHasChanged" />
+</div>
 
 @code {
-    private readonly Scene _scene = new();
+    private readonly Scene _scene;
+    private readonly SelectionModel _selection;
+
+    public Home()
+    {
+        _scene = new Scene();
+        _selection = new SelectionModel(_scene);
+    }
 
     protected override void OnInitialized()
     {
