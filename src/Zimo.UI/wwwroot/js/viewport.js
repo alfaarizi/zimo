@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-const OUTLINE_DRAW_MODE = 1;
+const WIREFRAME_FILL_MODE = 0;
 
 export function initialize(host) {
     const scene = new THREE.Scene();
@@ -17,24 +17,30 @@ export function initialize(host) {
 
     const controls = new OrbitControls(camera, renderer.domElement);
 
-    // Reference geometry.
     const grid = new THREE.GridHelper(40, 40, 0xaeb6bf, 0xd8dde3);
     grid.rotation.x = Math.PI / 2;
+    grid.renderOrder = -2;
 
     const axes = new THREE.AxesHelper(3);
+    axes.renderOrder = -1;
+
     scene.add(grid, axes);
 
-    // Lighting.
-    const light = new THREE.DirectionalLight(0xffffff, 2);
-    light.position.set(5, -5, 10);
-
-    scene.add(new THREE.AmbientLight(0xffffff, 1.5), light);
-
-    const geometry = new THREE.BoxGeometry(1, 1, 1);
-    const edges = new THREE.EdgesGeometry(geometry);
+    const planeGeometry = new THREE.PlaneGeometry();
+    const edgeGeometry = new THREE.EdgesGeometry(planeGeometry);
     const objects = new Map();
 
-    const render = () => renderer.render(scene, camera);
+    let revision = 0;
+    let frame = null;
+
+    function render() {
+        frame = null;
+        renderer.render(scene, camera);
+    }
+
+    function requestRender() {
+        frame ??= requestAnimationFrame(render);
+    }
 
     function resize() {
         const width = host.clientWidth;
@@ -46,76 +52,82 @@ export function initialize(host) {
         camera.updateProjectionMatrix();
         renderer.setSize(width, height, false);
 
-        render();
+        requestRender();
     }
 
-    function remove(id) {
-        const object = objects.get(id);
+    function remove(id, object) {
         scene.remove(object);
         object.material.dispose();
         objects.delete(id);
     }
 
     function setBoxes(boxes) {
-        const activeIds = new Set();
+        revision++;
 
-        for (const visual of boxes) {
-            activeIds.add(visual.id);
+        boxes.sort((a, b) => a.style.zIndex - b.style.zIndex);
 
-            const isOutline = visual.style.drawMode === OUTLINE_DRAW_MODE;
-            let object = objects.get(visual.id);
-            if (object && Boolean(object.isLineSegments) !== isOutline) {
-                remove(visual.id);
-                object = null;
-            }
+        let renderOrder = 0;
+        for (const { id, box, style } of boxes) {
+            const isWireframe = style.fillMode === WIREFRAME_FILL_MODE;
+            let object = objects.get(id);
 
-            if (!object) {
-                object = isOutline
-                    ? new THREE.LineSegments(edges, new THREE.LineBasicMaterial())
-                    : new THREE.Mesh(geometry, new THREE.MeshStandardMaterial());
-                objects.set(visual.id, object);
+            if (!object || Boolean(object.isLineSegments) !== isWireframe) {
+                if (object) remove(id, object);
+
+                object = isWireframe
+                    ? new THREE.LineSegments(edgeGeometry, new THREE.LineBasicMaterial())
+                    : new THREE.Mesh(planeGeometry, new THREE.MeshBasicMaterial({
+                        side: THREE.DoubleSide
+                    }));
+
+                object.material.depthTest = false;
+                object.material.depthWrite = false;
+                object.matrixAutoUpdate = false;
+
+                objects.set(id, object);
                 scene.add(object);
             }
 
-            object.position.set(
-                visual.box.pose.x,
-                visual.box.pose.y,
-                visual.height * 0.5);
-            object.rotation.z = visual.box.pose.theta;
-            object.scale.set(
-                visual.box.halfLength * 2,
-                visual.box.halfWidth * 2,
-                visual.height);
-            object.material.color.setHex(visual.style.color);
+            object.position.set(box.pose.x, box.pose.y, 0);
+            object.rotation.z = box.pose.theta;
+            object.scale.set(box.halfLength * 2, box.halfWidth * 2, 1);
+            object.updateMatrix();
+
+            object.material.color.setHex(style.color);
+            object.renderOrder = renderOrder++;
+            object.userData.revision = revision;
         }
 
-        for (const id of objects.keys()) {
-            if (!activeIds.has(id))
-                remove(id);
+        for (const [id, object] of objects) {
+            if (object.userData.revision !== revision)
+                remove(id, object);
         }
 
-        render();
+        requestRender();
     }
 
     const observer = new ResizeObserver(resize);
     observer.observe(host);
 
-    controls.addEventListener('change', render);
+    controls.addEventListener('change', requestRender);
     controls.update();
-
     resize();
 
     function dispose() {
         observer.disconnect();
+
+        if (frame !== null) cancelAnimationFrame(frame);
+
+        controls.removeEventListener('change', requestRender);
         controls.dispose();
 
-        for (const id of objects.keys())
-            remove(id);
+        for (const [id, object] of objects)
+            remove(id, object);
 
         grid.dispose();
         axes.dispose();
-        edges.dispose();
-        geometry.dispose();
+        edgeGeometry.dispose();
+        planeGeometry.dispose();
         renderer.dispose();
         renderer.domElement.remove();
     }

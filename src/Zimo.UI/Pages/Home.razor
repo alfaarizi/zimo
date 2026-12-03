@@ -8,19 +8,23 @@
 <Viewport Scene="@_scene" />
 
 @code {
-    private readonly VisualizationScene _scene = new();
+    private readonly Scene _scene = new();
 
     protected override void OnInitialized()
     {
         var vehicle = new Obb2d(new(4, 2, Math.PI / 4), 2, 1);
         var obstacle = new Obb2d(new(5, 2, 0), 1, 1);
 
-        _scene.SetBox("vehicle", vehicle);
-        _scene.SetBox("vehicle/bounds", vehicle.GetAabb());
-        _scene.SetBox("obstacle", obstacle, new VisualStyle(0x89939f));
-
-        _scene.SetStyle(
+        _scene.SetBox(
+            "obstacle",
+            obstacle,
+            new VisualStyle(0x89939f, FillMode.Solid));
+        _scene.SetBox(
             "vehicle",
-            new VisualStyle(vehicle.Intersects(obstacle) ? 0xc45348u : 0x269568u));
+            vehicle,
+            new VisualStyle(
+                vehicle.Intersects(obstacle) ? 0xc45348u : 0x269568u,
+                FillMode.Solid));
+        _scene.SetBox("vehicle/bounds", vehicle.GetAabb());
     }
 }

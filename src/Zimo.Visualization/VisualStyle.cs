@@ -2,4 +2,5 @@ namespace Zimo.Visualization;
 
 public readonly record struct VisualStyle(
     uint Color,
-    VisualDrawMode DrawMode = VisualDrawMode.Solid);
+    FillMode FillMode = FillMode.Wireframe,
+    int ZIndex = 0);
