@@ -72,12 +72,14 @@
         var value = values.Distinct().Take(2).ToList() is [var shared]
             ? shared
             : null;
+        var invalid = _invalid == (field, Selection.Version) ? "true" : null;
 
         return @<label>
             <span>@field.Name</span>
             @if (field.Type.IsEnum)
             {
                 <select value="@(Format(value) ?? "")"
+                        aria-invalid="@invalid"
                         @onchange="e => Edit(field, e)">
                     <option value="" hidden>Mixed</option>
                     @foreach (var name in Enum.GetNames(field.Type))
@@ -91,6 +93,7 @@
                 <input type="color"
                        class="@(value is null ? "mixed" : null)"
                        value="@Format(value)"
+                       aria-invalid="@invalid"
                        @oninput="e => Edit(field, e)" />
             }
             else
@@ -99,9 +102,7 @@
                        step="any"
                        value="@Format(value)"
                        placeholder="@(value is null ? "Mixed" : null)"
-                       aria-invalid="@(_invalid == (field, Selection.Version)
-                                         ? "true"
-                                         : null)"
+                       aria-invalid="@invalid"
                        @oninput="e => Edit(field, e)" />
             }
         </label>;
@@ -142,7 +143,10 @@
             return Task.CompletedTask;
         }
 
-        _invalid = null;
+        // Still invalid if a rule overrides it.
+        if (Selection.SelectedIds.All(
+                id => field.Set(Scene[id], value).Equals(Scene[id])))
+            _invalid = null;
         return SceneChanged.InvokeAsync();
     }
 }

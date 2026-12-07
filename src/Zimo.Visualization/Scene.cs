@@ -10,6 +10,8 @@ public sealed class Scene
 
     private readonly OrderedDictionary<string, BoxPrimitive> _boxes
         = new(StringComparer.Ordinal);
+    private readonly List<Action<Scene>> _rules = [];
+    private bool _isApplyingRules;
 
     public IReadOnlyList<BoxPrimitive> Boxes
         => _boxes.Values;
@@ -29,7 +31,7 @@ public sealed class Scene
     public void SetBox(string id, Obb2d box, VisualStyle? style = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
-        Set(new(id, box, style ?? DefaultStyle));
+        SetBoxes(new BoxPrimitive(id, box, style ?? DefaultStyle));
     }
 
     public void SetBox(string id, Aabb2d box, VisualStyle? style = null)
@@ -45,15 +47,40 @@ public sealed class Scene
             style);
     }
 
+    /// <summary>Sets the boxes, then applies the rules once.</summary>
+    public void SetBoxes(params ReadOnlySpan<BoxPrimitive> boxes)
+    {
+        foreach (var box in boxes)
+            ArgumentException.ThrowIfNullOrEmpty(box.Id, nameof(boxes));
+
+        var version = Version;
+        foreach (var box in boxes)
+            Set(box);
+        if (Version != version)
+            ApplyRules();
+    }
+
     public void SetPose(string id, Pose2d pose)
     {
         var primitive = _boxes[id];
         var box = primitive.Box;
-        Set(primitive with { Box = new(pose, box.HalfLength, box.HalfWidth) });
+        SetBoxes(
+            primitive with { Box = new(pose, box.HalfLength, box.HalfWidth) });
     }
 
     public void SetStyle(string id, VisualStyle style)
-        => Set(_boxes[id] with { Style = style });
+        => SetBoxes(_boxes[id] with { Style = style });
+
+    /// <summary>
+    /// Adds a rule, to apply now and after every change but those of rules,
+    /// in the order added.
+    /// </summary>
+    public void AddRule(Action<Scene> rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        _rules.Add(rule);
+        ApplyRules();
+    }
 
     public bool Remove(string id)
     {
@@ -61,11 +88,14 @@ public sealed class Scene
             return false;
         MembershipVersion++;
         Version++;
+        ApplyRules();
         return true;
     }
 
+    /// <summary>Removes every box and rule.</summary>
     public void Clear()
     {
+        _rules.Clear();
         if (_boxes.Count == 0)
             return;
         _boxes.Clear();
@@ -82,5 +112,22 @@ public sealed class Scene
         else
             _boxes.SetAt(index, primitive);
         Version++;
+    }
+
+    private void ApplyRules()
+    {
+        if (_isApplyingRules)
+            return;
+
+        _isApplyingRules = true;
+        try
+        {
+            foreach (var rule in _rules)
+                rule(this);
+        }
+        finally
+        {
+            _isApplyingRules = false;
+        }
     }
 }

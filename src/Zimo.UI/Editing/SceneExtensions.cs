@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Zimo.Visualization;
 using Zimo.Visualization.Primitives;
 
@@ -37,7 +38,6 @@ internal static class SceneExtensions
             }
         }
 
-        foreach (var (id, box, style) in boxes)
-            scene.SetBox(id, box, style);
+        scene.SetBoxes(CollectionsMarshal.AsSpan(boxes));
     }
 }
