@@ -46,3 +46,54 @@
 .tree ::deep [aria-selected="true"]::part(positioning-region):hover {
     background-color: rgb(112 186 250 / 0.33);
 }
+
+/* Lines from each parent's chevron to its children. Small items have
+   24px rows, 24px chevrons and a 12px indent. */
+.tree ::deep fluent-tree-item > fluent-tree-item {
+    position: relative;
+}
+
+.tree ::deep fluent-tree-item > fluent-tree-item::before,
+.tree ::deep fluent-tree-item > fluent-tree-item::after {
+    content: "";
+    position: absolute;
+    background-color: rgb(255 255 255 / 0.3);
+    pointer-events: none;
+}
+
+/* Down past each child, ending at the last. */
+.tree ::deep fluent-tree-item > fluent-tree-item::before {
+    top: 0;
+    left: 11px;
+    width: 2px;
+    height: 100%;
+}
+
+.tree ::deep fluent-tree-item > fluent-tree-item:last-of-type::before {
+    height: 13px;
+}
+
+/* Across to the child's chevron, or to its icon if it has no children. */
+.tree ::deep fluent-tree-item > fluent-tree-item::after {
+    top: 11px;
+    left: 13px;
+    width: 5px;
+    height: 2px;
+}
+
+.tree ::deep fluent-tree-item > fluent-tree-item[empty]::after {
+    width: 23px;
+}
+
+/* White from the root to each selected item. */
+.tree ::deep fluent-tree-item > fluent-tree-item:has(
+        ~ [aria-selected="true"], ~ * [aria-selected="true"])::before,
+.tree ::deep fluent-tree-item > fluent-tree-item:is(
+        [aria-selected="true"], :has([aria-selected="true"]))::after {
+    background-color: #fff;
+}
+
+.tree ::deep fluent-tree-item > fluent-tree-item:is(
+        [aria-selected="true"], :has([aria-selected="true"]))::before {
+    background-image: linear-gradient(#fff 13px, transparent 0);
+}
