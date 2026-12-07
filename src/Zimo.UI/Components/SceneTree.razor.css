@@ -1,16 +1,48 @@
 .scene-tree {
+    --colorNeutralForeground2: #cdcfd2;
+    --colorNeutralForeground2Hover: #fff;
+    --colorNeutralForeground2Pressed: #fff;
+    --colorNeutralForeground2Selected: #fff;
+    --colorSubtleBackgroundHover: rgb(112 186 250 / 0.11);
+    --colorSubtleBackgroundPressed: rgb(112 186 250 / 0.275);
+    --colorSubtleBackgroundSelected: rgb(112 186 250 / 0.275);
+    --colorStrokeFocus2: #70bafa;
+
+    display: flex;
+    flex-direction: column;
     height: 100%;
-    overflow: auto;
+    background-color: #21262e;
+    color-scheme: dark;
     user-select: none;
 }
 
+.header {
+    margin: 0;
+    padding: 8px 16px 4px;
+    color: var(--colorNeutralForeground2);
+    font-size: var(--fontSizeBase300);
+    font-weight: var(--fontWeightSemibold);
+    line-height: var(--lineHeightBase300);
+}
+
+.tree {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 4px;
+}
+
 /* Let long names truncate. */
-.scene-tree ::deep fluent-tree-item::part(content) {
+.tree ::deep fluent-tree-item::part(content) {
     min-width: 0;
 }
 
 /* Multi-selection */
-.scene-tree ::deep [aria-selected="true"]::part(positioning-region) {
+.tree ::deep [aria-selected="true"]::part(positioning-region) {
     background-color: var(--colorSubtleBackgroundSelected);
     color: var(--colorNeutralForeground2Selected);
+}
+
+.tree ::deep [aria-selected="true"]::part(positioning-region):hover {
+    background-color: rgb(112 186 250 / 0.33);
 }

@@ -3,12 +3,15 @@
 @inject IJSRuntime JS
 @implements IDisposable
 
-<div class="scene-tree" @ref="_host">
-    <FluentTreeView Size="TreeSize.Small"
-                    aria-label="Scene"
-                    aria-multiselectable="true">
-        @RenderNode(_hierarchy.Root)
-    </FluentTreeView>
+<div class="scene-tree">
+    <h2 class="header">Scene Tree</h2>
+    <div class="tree" @ref="_host">
+        <FluentTreeView Size="TreeSize.Small"
+                        aria-label="Scene Tree"
+                        aria-multiselectable="true">
+            @RenderNode(_hierarchy.Root)
+        </FluentTreeView>
+    </div>
 </div>
 
 @code {
