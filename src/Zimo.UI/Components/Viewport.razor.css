@@ -1,5 +1,37 @@
 .viewport {
+    position: relative;
     width: 100%;
     height: 100%;
     overflow: hidden;
+}
+
+/* Over the canvas, letting the pointer through. */
+.viewport ::deep .labels {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+/* Outlined, to read over anything. */
+.viewport ::deep .label {
+    color: #fff;
+    font-size: var(--fontSizeBase200);
+    font-weight: var(--fontWeightSemibold);
+    line-height: var(--lineHeightBase200);
+    white-space: nowrap;
+    -webkit-text-stroke: 2px #000;
+    paint-order: stroke fill;
+}
+
+/* The axes' colors */
+.viewport ::deep .x {
+    color: #ff5252;
+}
+
+.viewport ::deep .y {
+    color: #69f0ae;
+}
+
+.viewport ::deep .z {
+    color: #40a0ff;
 }

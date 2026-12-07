@@ -3,10 +3,21 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import {
+    CSS2DObject,
+    CSS2DRenderer
+} from 'three/addons/renderers/CSS2DRenderer.js';
 import { createPicker } from './picking.js';
 
 // pixels squared
 const CLICK_TOLERANCE_SQUARED = 16;
+
+function createLabel(text, className) {
+    const element = document.createElement('div');
+    element.className = className;
+    element.textContent = text;
+    return new CSS2DObject(element);
+}
 
 export function initialize(host, dotNetHelper) {
     const scene = new THREE.Scene();
@@ -22,6 +33,10 @@ export function initialize(host, dotNetHelper) {
     const canvas = renderer.domElement;
     host.appendChild(canvas);
 
+    const labelRenderer = new CSS2DRenderer();
+    labelRenderer.domElement.className = 'labels';
+    host.appendChild(labelRenderer.domElement);
+
     const controls = new OrbitControls(camera, canvas);
     controls.listenToKeyEvents(host);
     controls.screenSpacePanning = false;
@@ -31,8 +46,16 @@ export function initialize(host, dotNetHelper) {
     grid.rotation.x = Math.PI / 2;
     grid.renderOrder = -2;
 
-    const axes = new THREE.AxesHelper(3);
+    const axisLength = 3;
+    const axes = new THREE.AxesHelper(axisLength);
     axes.renderOrder = -1;
+
+    // Just past each axis' tip.
+    for (const [i, axis] of ['X', 'Y', 'Z'].entries()) {
+        const label = createLabel(axis, `label ${axis.toLowerCase()}`);
+        label.position.setComponent(i, axisLength * 1.1);
+        axes.add(label);
+    }
 
     scene.add(grid, axes);
 
@@ -62,6 +85,7 @@ export function initialize(host, dotNetHelper) {
     function render() {
         frame = null;
         renderer.render(scene, camera);
+        labelRenderer.render(scene, camera);
     }
 
     function requestRender() {
@@ -78,12 +102,15 @@ export function initialize(host, dotNetHelper) {
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
         renderer.setSize(width, height);
+        labelRenderer.setSize(width, height);
 
         requestRender();
     }
 
     function remove(id, object) {
         scene.remove(object);
+        // Removing its label removes the label's element.
+        object.clear();
         object.material.dispose();
         objects.delete(id);
     }
@@ -121,6 +148,12 @@ export function initialize(host, dotNetHelper) {
                     : new THREE.Mesh(planeGeometry, material);
                 object.matrixAutoUpdate = false;
                 object.name = id;
+
+                // At a corner, apart from the labels of concentric objects.
+                const label = createLabel(id, 'label');
+                label.position.set(0.5, 0.5, 0);
+                label.center.set(0, 1);
+                object.add(label);
 
                 objects.set(id, object);
                 scene.add(object);
@@ -268,6 +301,7 @@ export function initialize(host, dotNetHelper) {
         outlineMaterial.dispose();
         renderer.dispose();
         canvas.remove();
+        labelRenderer.domElement.remove();
     }
 
     return { setBoxes, setSelection, setVisibility, dispose };
