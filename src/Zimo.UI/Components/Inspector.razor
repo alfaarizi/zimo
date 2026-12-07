@@ -1,0 +1,148 @@
+@using System.Globalization
+@using Zimo.UI.Editing
+@using Zimo.UI.Selection
+@using Zimo.Visualization
+@using Zimo.Visualization.Primitives
+
+@if (Selection.SelectedIds.Count > 0)
+{
+    var ids = Selection.SelectedIds;
+
+    <section class="inspector" aria-label="Inspector">
+        <h2 class="header">Inspector</h2>
+        <div class="subject">
+            @(ids.Count == 1 ? ids.First() : $"{ids.Count} objects")
+        </div>
+        @Fields(Field.Primitive, [.. ids.Select(id => (object)Scene[id])])
+    </section>
+}
+
+@code {
+    private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
+
+    // How each type of value but enums is read. Colors are 0xRRGGBB.
+    private static readonly Dictionary<Type, Func<string, object?>> Parsers = new()
+    {
+        [typeof(double)] = text => double.TryParse(
+            text, NumberStyles.Float, Invariant, out var value) ? value : null,
+        [typeof(int)] = text => int.TryParse(
+            text, NumberStyles.Float, Invariant, out var value) ? value : null,
+        [typeof(uint)] = text => uint.TryParse(
+            text.TrimStart('#'),
+            NumberStyles.HexNumber,
+            Invariant,
+            out var value) ? value : null
+    };
+
+    [Parameter, EditorRequired]
+    public Scene Scene { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public SelectionModel Selection { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback SceneChanged { get; set; }
+
+    // The field last given an invalid value, and for which selection.
+    private (Field, long)? _invalid;
+
+    // The owners' fields, those of each record in a fieldset.
+    private RenderFragment Fields(Field owner, IReadOnlyList<object> owners)
+        => @<text>
+            @foreach (var field in owner.Fields)
+            {
+                var values = owners.Select(field.Get);
+                if (field.Fields.Count > 0)
+                {
+                    <fieldset>
+                        <legend>@field.Name</legend>
+                        @Fields(field, [.. values])
+                    </fieldset>
+                }
+                else if (field.Type.IsEnum || Parsers.ContainsKey(field.Type))
+                {
+                    @Input(field, values)
+                }
+            }
+        </text>;
+
+    private RenderFragment Input(Field field, IEnumerable<object> values)
+    {
+        // The value that they all have, if they agree.
+        var value = values.Distinct().Take(2).ToList() is [var shared]
+            ? shared
+            : null;
+
+        return @<label>
+            <span>@field.Name</span>
+            @if (field.Type.IsEnum)
+            {
+                <select value="@(Format(value) ?? "")"
+                        @onchange="e => Edit(field, e)">
+                    <option value="" hidden>Mixed</option>
+                    @foreach (var name in Enum.GetNames(field.Type))
+                    {
+                        <option>@name</option>
+                    }
+                </select>
+            }
+            else if (field.Type == typeof(uint))
+            {
+                <input type="color"
+                       class="@(value is null ? "mixed" : null)"
+                       value="@Format(value)"
+                       @oninput="e => Edit(field, e)" />
+            }
+            else
+            {
+                <input type="number"
+                       step="any"
+                       value="@Format(value)"
+                       placeholder="@(value is null ? "Mixed" : null)"
+                       aria-invalid="@(_invalid == (field, Selection.Version)
+                                         ? "true"
+                                         : null)"
+                       @oninput="e => Edit(field, e)" />
+            }
+        </label>;
+    }
+
+    private static string? Format(object? value) => value switch
+    {
+        null => null,
+        double x => x.ToString("0.###", Invariant),
+        uint color => $"#{color:x6}",
+        _ => Convert.ToString(value, Invariant)
+    };
+
+    private static object? Parse(Type type, string text)
+        => type.IsEnum
+            ? Enum.TryParse(type, text, out var value) ? value : null
+            : Parsers[type](text);
+
+    private Task Edit(Field field, ChangeEventArgs e)
+    {
+        // Empty while the text is not yet a number, as "-" is.
+        if (e.Value is not string { Length: > 0 } text)
+            return Task.CompletedTask;
+
+        _invalid = (field, Selection.Version);
+        if (Parse(field.Type, text) is not { } value)
+            return Task.CompletedTask;
+
+        try
+        {
+            Scene.Edit(
+                Selection.SelectedIds,
+                box => (BoxPrimitive)field.Set(box, value));
+        }
+        // Refused by its record.
+        catch (ArgumentException)
+        {
+            return Task.CompletedTask;
+        }
+
+        _invalid = null;
+        return SceneChanged.InvokeAsync();
+    }
+}

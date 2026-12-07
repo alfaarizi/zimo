@@ -1,3 +1,5 @@
+@using Zimo.Core.Numerics
+@using Zimo.UI.Editing
 @using Zimo.UI.Selection
 @using Zimo.UI.Visibility
 @using Zimo.Visualization
@@ -21,6 +23,9 @@
 
     [Parameter, EditorRequired]
     public VisibilityModel Visibility { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback SceneChanged { get; set; }
 
     private ElementReference _host;
     private IJSInProcessObjectReference? _viewport;
@@ -49,11 +54,13 @@
 
         if (_lastSyncedScene != (Scene, Scene.Version))
             _viewport.InvokeVoid(
-                "setBoxes", Scene.Boxes, Selection.SelectedIds, HiddenIds());
+                "setBoxes", Scene.Boxes, Selection.SelectedIds,
+                Selection.ActiveId, HiddenIds());
         else
         {
             if (_lastSyncedSelection != (Selection, Selection.Version))
-                _viewport.InvokeVoid("setSelection", Selection.SelectedIds);
+                _viewport.InvokeVoid(
+                    "setSelection", Selection.SelectedIds, Selection.ActiveId);
             if (_lastSyncedVisibility != (Visibility, Visibility.Version))
                 _viewport.InvokeVoid("setVisibility", HiddenIds());
         }
@@ -80,6 +87,33 @@
     [JSInvokable]
     public Task SelectAll()
         => Commit(Selection.SelectAll());
+
+    /// <summary>
+    /// Turns the selected objects and their descendants by
+    /// <paramref name="angle"/> about <paramref name="pivot"/>, then moves them
+    /// by <paramref name="offset"/>.
+    /// </summary>
+    [JSInvokable]
+    public Task Transform(Point2d pivot, Point2d offset, double angle)
+    {
+        var motion = new Pose2d(pivot.X + offset.X, pivot.Y + offset.Y, angle);
+        Scene.Edit(Selection.SelectedIds, primitive =>
+        {
+            var (_, box, _) = primitive;
+            var (x, y) = motion.TransformPoint(
+                new(box.Pose.X - pivot.X, box.Pose.Y - pivot.Y));
+            return primitive with
+            {
+                Box = new(
+                    new(x, y, box.Pose.Theta + angle),
+                    box.HalfLength,
+                    box.HalfWidth)
+            };
+        });
+
+        StateHasChanged();
+        return SceneChanged.InvokeAsync();
+    }
 
     private Task Commit(bool changed)
     {

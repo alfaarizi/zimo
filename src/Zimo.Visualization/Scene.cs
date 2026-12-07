@@ -20,6 +20,9 @@ public sealed class Scene
     /// <summary>Incremented when a box is added or removed.</summary>
     public long MembershipVersion { get; private set; }
 
+    public BoxPrimitive this[string id]
+        => _boxes[id];
+
     public bool Contains(string id)
         => _boxes.ContainsKey(id);
 

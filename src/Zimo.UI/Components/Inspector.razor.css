@@ -1,0 +1,103 @@
+/* Over the viewport's top-right corner, 3/4 as wide as the scene tree. */
+.inspector {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: calc(var(--tree-width) * 0.75);
+    max-height: calc(100% - 24px);
+    overflow: auto;
+    padding: 11px 12px;
+    border: 1px solid #414952;
+    border-radius: 6px;
+    background-color: #21262e;
+    box-shadow: 0 4px 16px #15181e38;
+    color: #edf0f4;
+    color-scheme: dark;
+    font-size: var(--fontSizeBase200);
+    line-height: 18px;
+}
+
+.header {
+    margin: 0;
+    font-size: var(--fontSizeBase300);
+    font-weight: var(--fontWeightSemibold);
+    line-height: inherit;
+}
+
+.subject {
+    overflow: hidden;
+    color: #bcc5d0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+fieldset {
+    margin-top: 8px;
+}
+
+legend {
+    margin-bottom: 4px;
+    padding-bottom: 2px;
+    border-bottom: 1px solid #414952;
+    font-size: inherit;
+    font-weight: var(--fontWeightSemibold);
+}
+
+/* A record within another */
+fieldset fieldset {
+    margin-top: 2px;
+}
+
+fieldset fieldset legend {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    color: #bcc5d0;
+}
+
+label {
+    display: grid;
+    grid-template-columns: 67px minmax(0, 1fr);
+    gap: 4px;
+    align-items: center;
+    margin-top: 2px;
+    color: #cdd3da;
+    overflow-wrap: anywhere;
+}
+
+input,
+select {
+    width: 100%;
+    padding: 2px 4px;
+    border: 1px solid #46505c;
+    border-radius: 3px;
+    background-color: #191d24;
+    color: #f2f4f7;
+    font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+    outline: 2px solid #70bafa;
+}
+
+[aria-invalid="true"] {
+    border-color: #f18278;
+}
+
+/* The fields are too narrow for spin buttons. */
+input[type="number"] {
+    appearance: textfield;
+}
+
+input::-webkit-inner-spin-button {
+    appearance: none;
+}
+
+input[type="color"] {
+    height: 24px;
+    padding: 1px 2px;
+}
+
+.mixed {
+    opacity: 0.5;
+}

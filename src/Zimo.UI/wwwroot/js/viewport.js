@@ -7,6 +7,7 @@ import {
     CSS2DObject,
     CSS2DRenderer
 } from 'three/addons/renderers/CSS2DRenderer.js';
+import { createGizmo } from './gizmo.js';
 import { createPicker } from './picking.js';
 
 // pixels squared
@@ -78,13 +79,22 @@ export function initialize(host, dotNetHelper) {
     const selectionOutlines = [];
     const pick = createPicker(camera, canvas);
     const controller = new AbortController();
+    const gizmo = createGizmo(
+        camera,
+        canvas,
+        (...step) => invoke('Transform', ...step),
+        requestRender,
+        controller.signal);
+    scene.add(gizmo.object);
 
     let revision = 0;
     let frame = null;
     let clickOrigin = null;
+    let selection = { selectedIds: [], activeId: null };
 
     function render() {
         frame = null;
+        gizmo.update();
         renderer.render(scene, camera);
         labelRenderer.render(scene, camera);
     }
@@ -121,7 +131,7 @@ export function initialize(host, dotNetHelper) {
             .invokeMethodAsync(method, ...args).catch(console.error);
     }
 
-    function setBoxes(boxes, selectedIds, hiddenIds) {
+    function setBoxes(boxes, selectedIds, activeId, hiddenIds) {
         revision++;
         drawOrder.length = 0;
 
@@ -184,11 +194,13 @@ export function initialize(host, dotNetHelper) {
                 remove(id, object);
         }
 
-        setSelection(selectedIds);
+        setSelection(selectedIds, activeId);
         setVisibility(hiddenIds);
     }
 
-    function setSelection(selectedIds) {
+    function setSelection(selectedIds, activeId) {
+        selection = { selectedIds, activeId };
+
         for (const outline of selectionOutlines)
             outline.visible = false;
         selectionOutlines.length = 0;
@@ -209,6 +221,7 @@ export function initialize(host, dotNetHelper) {
             selectionOutlines.push(outline);
         }
 
+        placeGizmo();
         requestRender();
     }
 
@@ -218,7 +231,31 @@ export function initialize(host, dotNetHelper) {
         for (const [id, object] of objects)
             object.visible = !hidden.has(id);
 
+        placeGizmo();
         requestRender();
+    }
+
+    // At the active object, else amid the selection, while any is shown.
+    function placeGizmo() {
+        const { selectedIds, activeId } = selection;
+        const selected = selectedIds
+            .map(id => objects.get(id))
+            .filter(Boolean);
+
+        if (!selected.some(object => object.visible)) {
+            gizmo.moveTo(null);
+            return;
+        }
+
+        const active = objects.get(activeId);
+        const anchors = active ? [active] : selected;
+        let x = 0;
+        let y = 0;
+        for (const { userData: { box: { pose } } } of anchors) {
+            x += pose.x / anchors.length;
+            y += pose.y / anchors.length;
+        }
+        gizmo.moveTo({ x, y });
     }
 
     function onPointerDown(event) {
@@ -242,6 +279,7 @@ export function initialize(host, dotNetHelper) {
         if (!clickOrigin)
             return;
 
+        clickOrigin = null;
         const id = pick(event, drawOrder);
         if (id === undefined)
             return;
@@ -294,6 +332,7 @@ export function initialize(host, dotNetHelper) {
         for (const [id, object] of objects)
             remove(id, object);
 
+        gizmo.dispose();
         grid.dispose();
         axes.dispose();
         edgeGeometry.dispose();

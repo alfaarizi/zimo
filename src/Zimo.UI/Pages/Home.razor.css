@@ -1,6 +1,9 @@
 .workspace {
+    --tree-width: 240px;
+
+    position: relative;
     display: grid;
-    grid-template-columns: 240px minmax(0, 1fr);
+    grid-template-columns: var(--tree-width) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     height: 100%;
     min-height: 0;

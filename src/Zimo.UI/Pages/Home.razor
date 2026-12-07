@@ -18,7 +18,11 @@
     <Viewport Scene="@_scene"
               Selection="@_selection"
               SelectionChanged="StateHasChanged"
-              Visibility="@_visibility" />
+              Visibility="@_visibility"
+              SceneChanged="StateHasChanged" />
+    <Inspector Scene="@_scene"
+               Selection="@_selection"
+               SceneChanged="StateHasChanged" />
 </div>
 
 @code {
