@@ -24,8 +24,8 @@ export function initialize(host, dotNetHelper) {
     scene.background = new THREE.Color(0xf5f6f8);
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
-    camera.up.set(0, 0, 1);
-    camera.position.set(12, -12, 10);
+    camera.up.set(0, 0, -1);
+    camera.position.set(6, 16, -12);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -49,10 +49,11 @@ export function initialize(host, dotNetHelper) {
     const axisLength = 3;
     const axes = new THREE.AxesHelper(axisLength);
     axes.renderOrder = -1;
+    axes.scale.z = -1;
 
     // Just past each axis' tip.
-    for (const [i, axis] of ['X', 'Y', 'Z'].entries()) {
-        const label = createLabel(axis, `label ${axis.toLowerCase()}`);
+    for (const [i, axis] of ['+X', '+Y', '-Z'].entries()) {
+        const label = createLabel(axis, `label ${'xyz'[i]}`);
         label.position.setComponent(i, axisLength * 1.1);
         axes.add(label);
     }
@@ -151,7 +152,7 @@ export function initialize(host, dotNetHelper) {
 
                 // At a corner, apart from the labels of concentric objects.
                 const label = createLabel(id, 'label');
-                label.position.set(0.5, 0.5, 0);
+                label.position.set(0.5, -0.5, 0);
                 label.center.set(0, 1);
                 object.add(label);
 
@@ -164,8 +165,8 @@ export function initialize(host, dotNetHelper) {
             const width = 2 * halfWidth;
 
             object.matrix.set(
-                pose.cosTheta * length, -pose.sinTheta * width, 0, pose.x,
-                pose.sinTheta * length, pose.cosTheta * width, 0, pose.y,
+                pose.cosTheta * width, pose.sinTheta * length, 0, pose.x,
+                -pose.sinTheta * width, pose.cosTheta * length, 0, pose.y,
                 0, 0, 1, 0,
                 0, 0, 0, 1);
 

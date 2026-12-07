@@ -72,10 +72,10 @@ export function createPicker(camera, canvas) {
     function containsGroundPoint({ pose, halfLength, halfWidth }) {
         const dx = groundPoint.x - pose.x;
         const dy = groundPoint.y - pose.y;
-        return Math.abs(pose.cosTheta * dx + pose.sinTheta * dy)
-                    <= halfLength
-                && Math.abs(pose.cosTheta * dy - pose.sinTheta * dx)
-                    <= halfWidth;
+        return Math.abs(pose.cosTheta * dx - pose.sinTheta * dy)
+                    <= halfWidth
+                && Math.abs(pose.sinTheta * dx + pose.cosTheta * dy)
+                    <= halfLength;
     }
 
     return function pick(event, objects) {

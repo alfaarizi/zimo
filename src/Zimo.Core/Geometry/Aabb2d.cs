@@ -8,12 +8,12 @@ namespace Zimo.Core.Geometry;
 public readonly record struct Aabb2d
 {
     /// <summary>
-    /// Gets the minimum corner of the bounding box (lower-left).
+    /// Gets the minimum corner of the bounding box (top-left).
     /// </summary>
     public Point2d Min { get; }
 
     /// <summary>
-    /// Gets the maximum corner of the bounding box (upper-right).
+    /// Gets the maximum corner of the bounding box (bottom-right).
     /// </summary>
     public Point2d Max { get; }
     

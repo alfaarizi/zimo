@@ -26,16 +26,16 @@ public readonly record struct Obb2d
     public bool Contains(Point2d point)
     {
         var local = Pose.TransformPointInverse(point);
-        return Math.Abs(local.X) <= HalfLength 
-                && Math.Abs(local.Y) <= HalfWidth;
+        return Math.Abs(local.X) <= HalfWidth
+                && Math.Abs(local.Y) <= HalfLength;
     }
 
     public Aabb2d GetAabb()
     {
         var absSinTheta = Math.Abs(Pose.SinTheta);
         var absCosTheta = Math.Abs(Pose.CosTheta);
-        var halfExtentX = absCosTheta * HalfLength + absSinTheta * HalfWidth;
-        var halfExtentY = absSinTheta * HalfLength + absCosTheta * HalfWidth;
+        var halfExtentX = absSinTheta * HalfLength + absCosTheta * HalfWidth;
+        var halfExtentY = absCosTheta * HalfLength + absSinTheta * HalfWidth;
         return new(
             new(Pose.X - halfExtentX, Pose.Y - halfExtentY),
             new(Pose.X + halfExtentX, Pose.Y + halfExtentY));
@@ -52,13 +52,13 @@ public readonly record struct Obb2d
             Pose.CosTheta * other.Pose.SinTheta
             - Pose.SinTheta * other.Pose.CosTheta);
         return
-            Math.Abs(dx * Pose.CosTheta + dy * Pose.SinTheta)
+            Math.Abs(dx * Pose.SinTheta + dy * Pose.CosTheta)
                 <= HalfLength + other.HalfLength * absCosDelta + other.HalfWidth * absSinDelta
-            && Math.Abs(-dx * Pose.SinTheta + dy * Pose.CosTheta)
+            && Math.Abs(dx * Pose.CosTheta - dy * Pose.SinTheta)
                 <= HalfWidth + other.HalfLength * absSinDelta + other.HalfWidth * absCosDelta
-            && Math.Abs(dx * other.Pose.CosTheta + dy * other.Pose.SinTheta)
+            && Math.Abs(dx * other.Pose.SinTheta + dy * other.Pose.CosTheta)
                 <= other.HalfLength + HalfLength * absCosDelta + HalfWidth * absSinDelta
-            && Math.Abs(-dx * other.Pose.SinTheta + dy * other.Pose.CosTheta)
+            && Math.Abs(dx * other.Pose.CosTheta - dy * other.Pose.SinTheta)
                 <= other.HalfWidth + HalfLength * absSinDelta + HalfWidth * absCosDelta;
     }
 }

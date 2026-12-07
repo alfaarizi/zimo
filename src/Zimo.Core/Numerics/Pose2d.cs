@@ -36,8 +36,8 @@ public readonly record struct Pose2d
     public Point2d TransformPoint(Point2d point)
     {
         return new(
-            X + CosTheta * point.X - SinTheta * point.Y,
-            Y + SinTheta * point.X + CosTheta * point.Y);
+            X + CosTheta * point.X + SinTheta * point.Y,
+            Y - SinTheta * point.X + CosTheta * point.Y);
     }
 
     /// <summary>
@@ -50,7 +50,7 @@ public readonly record struct Pose2d
         var dx = point.X - X;
         var dy = point.Y - Y;
         return new(
-            CosTheta * dx + SinTheta * dy,
-            -SinTheta * dx + CosTheta * dy);
+            CosTheta * dx - SinTheta * dy,
+            SinTheta * dx + CosTheta * dy);
     }
 }
