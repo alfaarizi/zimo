@@ -11,6 +11,12 @@
   height: 100%;
 }
 
+/* Outranks the layout's own header rule, which loads later. */
+.fluent-layout .fluent-layout-item[area="header"] {
+  padding-inline: 16px;
+  background-color: #15181e;
+}
+
 .fluent-layout-item[area="footer"] {
   align-items: center;
   padding: 10px 10px;
