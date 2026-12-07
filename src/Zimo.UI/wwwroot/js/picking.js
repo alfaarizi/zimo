@@ -103,6 +103,9 @@ export function createPicker(camera, canvas) {
 
         for (let i = objects.length - 1; i >= 0; i--) {
             const object = objects[i];
+            if (!object.visible)
+                continue;
+
             const isHit = object.isLineSegments
                 ? isNearLineSegments(object, width / 2, height / 2)
                 : isOverGround && containsGroundPoint(object.userData.box);

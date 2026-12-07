@@ -1,4 +1,5 @@
 @using Zimo.UI.Selection
+@using Zimo.UI.Visibility
 @using Zimo.Visualization
 @inject IJSRuntime JS
 @implements IDisposable
@@ -24,6 +25,12 @@
     [Parameter]
     public EventCallback SelectionChanged { get; set; }
 
+    [Parameter, EditorRequired]
+    public VisibilityModel Visibility { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback VisibilityChanged { get; set; }
+
     private readonly SceneHierarchy _hierarchy = new();
 
     private ElementReference _host;
@@ -32,6 +39,7 @@
 
     private (Scene? Scene, long Version) _lastSyncedScene;
     private (SelectionModel? Selection, long Version) _lastRenderedSelection;
+    private (VisibilityModel? Visibility, long Version) _lastRenderedVisibility;
 
     private long _lastRenderedHierarchyVersion;
     private string? _lastRevealedId;
@@ -51,11 +59,13 @@
 
     protected override bool ShouldRender()
         => _lastRenderedSelection != (Selection, Selection.Version)
+            || _lastRenderedVisibility != (Visibility, Visibility.Version)
             || _lastRenderedHierarchyVersion != _hierarchy.Version;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         _lastRenderedSelection = (Selection, Selection.Version);
+        _lastRenderedVisibility = (Visibility, Visibility.Version);
         _lastRenderedHierarchyVersion = _hierarchy.Version;
 
         if (firstRender)
@@ -96,6 +106,14 @@
         return SelectionChanged.InvokeAsync();
     }
 
+    [JSInvokable]
+    public Task ToggleVisibility(string path)
+    {
+        Visibility.SetVisible(path, !Visibility.IsVisible(path));
+        StateHasChanged();
+        return VisibilityChanged.InvokeAsync();
+    }
+
     private RenderFragment RenderNode(SceneNode node) =>
         @<FluentTreeItem
             @key="node.Path"
@@ -105,7 +123,14 @@
             Expanded="@_hierarchy.IsExpanded(node)"
             ExpandedChanged="@(expanded => _hierarchy.SetExpanded(node, expanded))"
             data-path="@node.Path"
+            data-hidden="@(!Visibility.IsVisible(node.Path))"
             aria-selected="@AriaSelected(node)">
+            <span
+                slot="aside"
+                class="visibility-toggle"
+                title="Toggle Visibility">
+                <FluentIcon Value="@VisibilityIcon(node)" />
+            </span>
             @if (_hierarchy.IsExpanded(node))
             {
                 foreach (var child in node.Children)
@@ -130,6 +155,11 @@
             ? new Icons.Regular.Size16.FolderOpen()
             : new Icons.Regular.Size16.Folder();
     }
+
+    private Icon VisibilityIcon(SceneNode node)
+        => Visibility.IsVisible(node.Path)
+            ? new Icons.Regular.Size16.Eye()
+            : new Icons.Regular.Size16.EyeOff();
 
     private string? AriaSelected(SceneNode node)
         => !Scene.Contains(node.Path) ? null

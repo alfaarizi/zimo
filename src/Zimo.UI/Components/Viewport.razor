@@ -1,4 +1,5 @@
 @using Zimo.UI.Selection
+@using Zimo.UI.Visibility
 @using Zimo.Visualization
 @inject IJSRuntime JS
 @implements IDisposable
@@ -18,12 +19,16 @@
     [Parameter]
     public EventCallback SelectionChanged { get; set; }
 
+    [Parameter, EditorRequired]
+    public VisibilityModel Visibility { get; set; } = null!;
+
     private ElementReference _host;
     private IJSInProcessObjectReference? _viewport;
     private DotNetObjectReference<Viewport>? _dotNetHelper;
 
     private (Scene? Scene, long Version) _lastSyncedScene;
     private (SelectionModel? Selection, long Version) _lastSyncedSelection;
+    private (VisibilityModel? Visibility, long Version) _lastSyncedVisibility;
     private bool _disposed;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -44,13 +49,26 @@
 
         if (_lastSyncedScene != (Scene, Scene.Version))
             _viewport.InvokeVoid(
-                "setBoxes", Scene.Boxes, Selection.SelectedIds);
-        else if (_lastSyncedSelection != (Selection, Selection.Version))
-            _viewport.InvokeVoid("setSelection", Selection.SelectedIds);
+                "setBoxes", Scene.Boxes, Selection.SelectedIds, HiddenIds());
+        else
+        {
+            if (_lastSyncedSelection != (Selection, Selection.Version))
+                _viewport.InvokeVoid("setSelection", Selection.SelectedIds);
+            if (_lastSyncedVisibility != (Visibility, Visibility.Version))
+                _viewport.InvokeVoid("setVisibility", HiddenIds());
+        }
 
         _lastSyncedScene = (Scene, Scene.Version);
         _lastSyncedSelection = (Selection, Selection.Version);
+        _lastSyncedVisibility = (Visibility, Visibility.Version);
     }
+
+    // A list, not an array, which would be passed as the params array.
+    private List<string> HiddenIds()
+        => Scene.Boxes
+            .Where(box => !Visibility.IsVisible(box.Id))
+            .Select(box => box.Id)
+            .ToList();
 
     [JSInvokable]
     public Task Select(

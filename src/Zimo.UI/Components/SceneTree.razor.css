@@ -97,3 +97,21 @@
         [aria-selected="true"], :has([aria-selected="true"]))::before {
     background-image: linear-gradient(#fff 13px, transparent 0);
 }
+
+/* A flat button. */
+.visibility-toggle {
+    display: flex;
+    padding: 2px;
+    border-radius: var(--borderRadiusMedium);
+    /* Tree items' slotted spans ignore the pointer by default. */
+    pointer-events: auto;
+}
+
+.visibility-toggle:hover {
+    background-color: rgb(255 255 255 / 0.15);
+}
+
+/* Hidden rows */
+.tree ::deep [data-hidden]::part(content) {
+    opacity: 0.5;
+}

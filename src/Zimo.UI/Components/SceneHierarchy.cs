@@ -6,10 +6,10 @@ internal sealed class SceneHierarchy
         = new(StringComparer.Ordinal);
 
     private readonly HashSet<string> _expandedPaths
-        = new(StringComparer.Ordinal) { "" };
+        = new(StringComparer.Ordinal) { ScenePath.Root };
 
     public SceneNode Root { get; }
-        = new("", "root", null);
+        = new(ScenePath.Root, "root", null);
 
     /// <summary>
     /// Incremented when the tree is rebuilt or a node expands or collapses.
@@ -19,6 +19,7 @@ internal sealed class SceneHierarchy
     public void Rebuild(IEnumerable<string> ids)
     {
         _nodes.Clear();
+        _nodes.Add(Root.Path, Root);
         Root.Children.Clear();
         foreach (var id in ids)
             GetOrAdd(id);
@@ -52,15 +53,9 @@ internal sealed class SceneHierarchy
         if (_nodes.TryGetValue(path, out var node))
             return node;
 
-        var separator = path.LastIndexOf('/');
-        var parent = separator > 0 && separator < path.Length - 1
-                        ? GetOrAdd(path[..separator])
-                        : Root;
-        var name = parent == Root
-                        ? path
-                        : path[(separator + 1)..];
-
-        node = new(path, name, parent);
+        // Only the root has no parent, and it is always present.
+        var parent = GetOrAdd(ScenePath.GetParent(path)!);
+        node = new(path, ScenePath.GetName(path), parent);
 
         _nodes.Add(path, node);
         parent.Children.Add(node);

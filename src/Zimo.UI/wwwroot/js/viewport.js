@@ -93,7 +93,7 @@ export function initialize(host, dotNetHelper) {
             .invokeMethodAsync(method, ...args).catch(console.error);
     }
 
-    function setBoxes(boxes, selectedIds) {
+    function setBoxes(boxes, selectedIds, hiddenIds) {
         revision++;
         drawOrder.length = 0;
 
@@ -151,6 +151,7 @@ export function initialize(host, dotNetHelper) {
         }
 
         setSelection(selectedIds);
+        setVisibility(hiddenIds);
     }
 
     function setSelection(selectedIds) {
@@ -173,6 +174,15 @@ export function initialize(host, dotNetHelper) {
             outline.visible = true;
             selectionOutlines.push(outline);
         }
+
+        requestRender();
+    }
+
+    // Hiding an object hides its outline, a child.
+    function setVisibility(hiddenIds) {
+        const hidden = new Set(hiddenIds);
+        for (const [id, object] of objects)
+            object.visible = !hidden.has(id);
 
         requestRender();
     }
@@ -260,5 +270,5 @@ export function initialize(host, dotNetHelper) {
         canvas.remove();
     }
 
-    return { setBoxes, setSelection, dispose };
+    return { setBoxes, setSelection, setVisibility, dispose };
 }

@@ -56,6 +56,11 @@ export function initialize(host, dotNetHelper) {
         }
 
         event.preventDefault();
+        if (event.target.closest('.visibility-toggle')) {
+            invoke('ToggleVisibility', item.dataset.path);
+            return;
+        }
+
         const onChevron = event.composedPath()
             .some(node => node.part?.contains('chevron'));
         if (onChevron || event.detail === 2)

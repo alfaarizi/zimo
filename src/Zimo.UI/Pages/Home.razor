@@ -2,6 +2,7 @@
 @using Zimo.Core.Geometry
 @using Zimo.UI.Components
 @using Zimo.UI.Selection
+@using Zimo.UI.Visibility
 @using Zimo.Visualization
 
 <PageTitle>Zimo</PageTitle>
@@ -10,16 +11,20 @@
     <aside class="sidebar">
         <SceneTree Scene="@_scene"
                    Selection="@_selection"
-                   SelectionChanged="StateHasChanged" />
+                   SelectionChanged="StateHasChanged"
+                   Visibility="@_visibility"
+                   VisibilityChanged="StateHasChanged" />
     </aside>
     <Viewport Scene="@_scene"
               Selection="@_selection"
-              SelectionChanged="StateHasChanged" />
+              SelectionChanged="StateHasChanged"
+              Visibility="@_visibility" />
 </div>
 
 @code {
     private readonly Scene _scene;
     private readonly SelectionModel _selection;
+    private readonly VisibilityModel _visibility = new();
 
     public Home()
     {
