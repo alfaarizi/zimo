@@ -149,8 +149,10 @@
     {
         if (node == _hierarchy.Root)
             return new Icons.Regular.Size16.Globe();
-        if (Scene.Contains(node.Path))
-            return new Icons.Regular.Size16.Square();
+        if (Scene.TryGetBox(node.Path, out var box))
+            return box.Style.Model is null
+                ? new Icons.Regular.Size16.Square()
+                : new Icons.Regular.Size16.Cube();
         return _hierarchy.IsExpanded(node)
             ? new Icons.Regular.Size16.FolderOpen()
             : new Icons.Regular.Size16.Folder();

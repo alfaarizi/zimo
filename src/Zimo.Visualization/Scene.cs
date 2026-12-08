@@ -6,12 +6,13 @@ namespace Zimo.Visualization;
 
 public sealed class Scene
 {
-    private static readonly VisualStyle DefaultStyle = new(0x527da5);
-
-    private readonly OrderedDictionary<string, BoxPrimitive> _boxes
+    private OrderedDictionary<string, BoxPrimitive> _boxes
         = new(StringComparer.Ordinal);
     private readonly List<Action<Scene>> _rules = [];
     private bool _isApplyingRules;
+
+    /// <summary>The style of boxes set without one.</summary>
+    public static VisualStyle DefaultStyle { get; } = new(0x527da5);
 
     public IReadOnlyList<BoxPrimitive> Boxes
         => _boxes.Values;
@@ -19,7 +20,9 @@ public sealed class Scene
     /// <summary>Incremented by every change.</summary>
     public long Version { get; private set; }
 
-    /// <summary>Incremented when a box is added or removed.</summary>
+    /// <summary>
+    /// Incremented when a box is added, removed or reordered.
+    /// </summary>
     public long MembershipVersion { get; private set; }
 
     public BoxPrimitive this[string id]
@@ -27,6 +30,9 @@ public sealed class Scene
 
     public bool Contains(string id)
         => _boxes.ContainsKey(id);
+
+    public bool TryGetBox(string id, out BoxPrimitive box)
+        => _boxes.TryGetValue(id, out box);
 
     public void SetBox(string id, Obb2d box, VisualStyle? style = null)
     {
@@ -58,6 +64,30 @@ public sealed class Scene
             Set(box);
         if (Version != version)
             ApplyRules();
+    }
+
+    /// <summary>
+    /// Replaces the boxes with these, in order, then applies the rules once.
+    /// </summary>
+    public void ReplaceBoxes(ReadOnlySpan<BoxPrimitive> boxes)
+    {
+        var replacement = new OrderedDictionary<string, BoxPrimitive>(
+            boxes.Length, StringComparer.Ordinal);
+        foreach (var box in boxes)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(box.Id, nameof(boxes));
+            replacement.Add(box.Id, box);
+        }
+
+        var sameIds = _boxes.Keys.SequenceEqual(replacement.Keys);
+        if (sameIds && _boxes.Values.SequenceEqual(replacement.Values))
+            return;
+
+        _boxes = replacement;
+        if (!sameIds)
+            MembershipVersion++;
+        Version++;
+        ApplyRules();
     }
 
     public void SetPose(string id, Pose2d pose)

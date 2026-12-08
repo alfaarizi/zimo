@@ -1,0 +1,187 @@
+@using Zimo.Core.Geometry
+@using Zimo.Core.Numerics
+@using Zimo.UI.Editing
+@using Zimo.UI.Selection
+@using Zimo.Visualization
+@inject IJSRuntime JS
+@implements IDisposable
+
+@{
+    var hasSelection = Selection.SelectedIds.Count > 0;
+}
+
+<div class="toolbar" role="toolbar" aria-label="Scene" @ref="_host">
+    @Tool("Add Box", "Shift+A", new Icons.Regular.Size20.SquareAdd(), Add)
+    <label title="Import GLB (Ctrl+I)">
+        <input type="file"
+               accept=".glb"
+               multiple
+               aria-label="Import GLB"
+               aria-keyshortcuts="Control+I Meta+I"
+               @ref="_fileInput"
+               @onchange="Import" />
+        <FluentIcon Value="@(new Icons.Regular.Size20.ArrowImport())" />
+    </label>
+    <div class="separator"
+         role="separator"
+         aria-orientation="vertical"></div>
+    @Tool(
+        "Duplicate",
+        "Control+D Meta+D",
+        new Icons.Regular.Size20.Copy(),
+        Duplicate,
+        hasSelection)
+    @Tool(
+        "Delete",
+        "Delete Backspace",
+        new Icons.Regular.Size20.Delete(),
+        Delete,
+        hasSelection)
+    <div class="separator"
+         role="separator"
+         aria-orientation="vertical"></div>
+    @Tool(
+        "Undo",
+        "Control+Z Meta+Z",
+        new Icons.Regular.Size20.ArrowUndo(),
+        Undo,
+        History.CanUndo)
+    @Tool(
+        "Redo",
+        "Control+Shift+Z Meta+Shift+Z Control+Y",
+        new Icons.Regular.Size20.ArrowRedo(),
+        Redo,
+        History.CanRedo)
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Scene Scene { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public SelectionModel Selection { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public SceneHistory History { get; set; } = null!;
+
+    /// <summary>Where to add objects.</summary>
+    [Parameter, EditorRequired]
+    public Func<Point2d> ViewCenter { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback SceneChanged { get; set; }
+
+    private ElementReference _host;
+    private ElementReference _fileInput;
+    private IJSInProcessObjectReference? _toolbar;
+    private bool _disposed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        using var module = await JS.InvokeAsync<IJSInProcessObjectReference>(
+            "import", "./js/toolbar.js");
+        if (_disposed)
+            return;
+        _toolbar = module.Invoke<IJSInProcessObjectReference>(
+            "initialize", _host);
+    }
+
+    // A button titled with the first of its shortcuts.
+    private RenderFragment Tool(
+        string name,
+        string shortcuts,
+        Icon icon,
+        Func<Task> action,
+        bool enabled = true)
+        => @<button type="button"
+                    title="@($"{name} ({shortcuts.Split(' ')[0]
+                        .Replace("Control", "Ctrl")
+                        .Replace("Delete", "Del")})")"
+                    aria-label="@name"
+                    aria-keyshortcuts="@shortcuts"
+                    disabled="@(!enabled)"
+                    @onclick="action">
+                <FluentIcon Value="@icon" />
+            </button>;
+
+    private Task Add()
+    {
+        var (x, y) = ViewCenter();
+        var id = "box";
+        History.Record(
+            () => id = Scene.Add(id, new Obb2d(new(x, y, 0), 0.5, 0.5)));
+        return Select([id]);
+    }
+
+    private async Task Import()
+    {
+        if (_toolbar is null)
+            return;
+
+        var models = await _toolbar.InvokeAsync<ImportedModel[]>(
+            "importModels", _fileInput);
+        if (models.Length == 0)
+            return;
+
+        var (x, y) = ViewCenter();
+        List<string> ids = [];
+        History.Record(() =>
+        {
+            foreach (var (name, url, halfLength, halfWidth) in models)
+                ids.Add(Scene.Add(
+                    name,
+                    new Obb2d(new(x, y, 0), halfLength, halfWidth),
+                    Scene.DefaultStyle with { Model = url }));
+        });
+        await Select(ids);
+    }
+
+    private Task Duplicate()
+    {
+        string[] ids = [];
+        History.Record(() => ids = Scene.Duplicate(Selection.SelectedIds));
+        return Select(ids);
+    }
+
+    private Task Delete()
+    {
+        History.Record(() => Scene.Delete(Selection.SelectedIds));
+        return SceneChanged.InvokeAsync();
+    }
+
+    private Task Undo()
+    {
+        History.Undo();
+        return SceneChanged.InvokeAsync();
+    }
+
+    private Task Redo()
+    {
+        History.Redo();
+        return SceneChanged.InvokeAsync();
+    }
+
+    // Selects the new objects, the first active.
+    private Task Select(IReadOnlyList<string> ids)
+    {
+        Selection.Select(ids, SelectionOperation.Replace, ids[0]);
+        return SceneChanged.InvokeAsync();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _toolbar?.InvokeVoid("dispose");
+        _toolbar?.Dispose();
+    }
+
+    // As importModels gives each.
+    private sealed record ImportedModel(
+        string Name,
+        Uri Url,
+        double HalfLength,
+        double HalfWidth);
+}

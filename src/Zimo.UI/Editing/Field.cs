@@ -81,7 +81,7 @@ internal sealed class Field
     /// <paramref name="after"/>.
     /// </summary>
     public object Shift(object value, object before, object after)
-        => before.Equals(after) ? value : after switch
+        => Equals(before, after) ? value : after switch
         {
             double x => (double)value + (x - (double)before),
             int n => (int)value + (n - (int)before),

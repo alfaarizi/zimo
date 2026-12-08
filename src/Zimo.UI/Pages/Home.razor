@@ -1,6 +1,7 @@
 ﻿@page "/"
 @using Zimo.Core.Geometry
 @using Zimo.UI.Components
+@using Zimo.UI.Editing
 @using Zimo.UI.Selection
 @using Zimo.UI.Visibility
 @using Zimo.Visualization
@@ -15,25 +16,36 @@
                    Visibility="@_visibility"
                    VisibilityChanged="StateHasChanged" />
     </aside>
-    <Viewport Scene="@_scene"
+    <Viewport @ref="_viewport"
+              Scene="@_scene"
               Selection="@_selection"
               SelectionChanged="StateHasChanged"
               Visibility="@_visibility"
+              History="@_history"
               SceneChanged="StateHasChanged" />
+    <Toolbar Scene="@_scene"
+             Selection="@_selection"
+             History="@_history"
+             ViewCenter="() => _viewport.GetViewCenter()"
+             SceneChanged="StateHasChanged" />
     <Inspector Scene="@_scene"
                Selection="@_selection"
+               History="@_history"
                SceneChanged="StateHasChanged" />
 </div>
 
 @code {
     private readonly Scene _scene;
     private readonly SelectionModel _selection;
+    private readonly SceneHistory _history;
     private readonly VisibilityModel _visibility = new();
+    private Viewport _viewport = null!;
 
     public Home()
     {
         _scene = new Scene();
         _selection = new SelectionModel(_scene);
+        _history = new SceneHistory(_scene);
     }
 
     protected override void OnInitialized()
@@ -48,12 +60,15 @@
             new VisualStyle(0x269568, FillMode.Solid));
         _scene.AddRule(scene =>
         {
-            var (_, vehicle, style) = scene["vehicle"];
-            var hit = vehicle.Intersects(scene["obstacle"].Box);
+            if (!scene.TryGetBox("vehicle", out var vehicle))
+                return;
+
+            var hit = scene.TryGetBox("obstacle", out var obstacle)
+                && vehicle.Box.Intersects(obstacle.Box);
             scene.SetStyle(
                 "vehicle",
-                style with { Color = hit ? 0xc45348u : 0x269568u });
-            scene.SetBox("vehicle/bounds", vehicle.GetAabb());
+                vehicle.Style with { Color = hit ? 0xc45348u : 0x269568u });
+            scene.SetBox("vehicle/bounds", vehicle.Box.GetAabb());
         });
     }
 }

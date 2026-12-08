@@ -5,8 +5,8 @@ const HIGHLIGHT = 0xffb300;
 
 /**
  * Handles, in world units, to move along X or Y, move in XY and turn about Z.
- * Each step of a drag is passed to transform(pivot, offset, angle), the angle
- * counterclockwise seen from above.
+ * Each step of a drag is passed to transform(drag, pivot, offset, angle): the
+ * drag's number, and the angle counterclockwise seen from above.
  */
 export function createGizmo(camera, canvas, transform, requestRender, signal) {
     const gizmo = new THREE.Group();
@@ -50,13 +50,16 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
     const normal = new THREE.Vector3();
     let hovered = null;
     let drag = null;
+    let drags = 0;
 
     function createHandle(name, color, geometry, pickerGeometry, angle = 0) {
         const material = new THREE.MeshBasicMaterial({
             color,
             side: THREE.DoubleSide,
             depthTest: false,
-            depthWrite: false
+            depthWrite: false,
+            // Transparent, to be drawn after transparent objects too.
+            transparent: true
         });
 
         const handle = new THREE.Mesh(geometry, material);
@@ -133,6 +136,7 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
         event.stopImmediatePropagation();
         canvas.setPointerCapture(event.pointerId);
         drag = {
+            id: ++drags,
             name: handle.name,
             pointerId: event.pointerId,
             plane,
@@ -162,6 +166,7 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
             drag.angle = angle;
             // The shortest way, across the -pi and pi bearings.
             transform(
+                drag.id,
                 pivot,
                 { x: 0, y: 0 },
                 Math.atan2(Math.sin(turn), Math.cos(turn)));
@@ -171,7 +176,7 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
         const x = drag.name === 'y' ? 0 : point.x - drag.last.x;
         const y = drag.name === 'x' ? 0 : point.y - drag.last.y;
         drag.last.copy(point);
-        transform(pivot, { x, y }, 0);
+        transform(drag.id, pivot, { x, y }, 0);
     }
 
     function onPointerUp(event) {

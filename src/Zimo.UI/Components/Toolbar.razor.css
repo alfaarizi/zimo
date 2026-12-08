@@ -1,0 +1,51 @@
+/* Over the viewport's top-left corner, beside the scene tree. */
+.toolbar {
+    position: absolute;
+    top: 12px;
+    left: calc(var(--tree-width) + 12px);
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid #414952;
+    border-radius: 6px;
+    background-color: #21262e;
+    box-shadow: 0 4px 16px #15181e38;
+    color: #edf0f4;
+}
+
+button,
+label {
+    display: flex;
+    padding: 4px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+}
+
+:is(button:enabled, label):hover {
+    background-color: rgb(255 255 255 / 0.1);
+}
+
+button:disabled {
+    opacity: 0.4;
+}
+
+button:focus-visible,
+label:has(:focus-visible) {
+    outline: 2px solid #70bafa;
+}
+
+/* Focusable, for the keyboard, though unseen. */
+input {
+    position: absolute;
+    width: 0;
+    height: 0;
+    opacity: 0;
+}
+
+.separator {
+    width: 1px;
+    margin: 4px 2px;
+    background-color: #414952;
+}

@@ -8,6 +8,7 @@ export function createPicker(camera, canvas) {
     const near = new THREE.Vector3();
     const far = new THREE.Vector3();
     const groundPoint = new THREE.Vector3();
+    const raycaster = new THREE.Raycaster();
 
     const viewProjection = new THREE.Matrix4();
     const modelViewProjection = new THREE.Matrix4();
@@ -90,6 +91,7 @@ export function createPicker(camera, canvas) {
             return undefined;
 
         camera.updateMatrixWorld();
+        raycaster.setFromCamera(pointer, camera);
         viewProjection.multiplyMatrices(
             camera.projectionMatrix, camera.matrixWorldInverse);
 
@@ -106,9 +108,12 @@ export function createPicker(camera, canvas) {
             if (!object.visible)
                 continue;
 
-            const isHit = object.isLineSegments
+            const { box, model } = object.userData;
+            const isHit = (object.isLineSegments
                 ? isNearLineSegments(object, width / 2, height / 2)
-                : isOverGround && containsGroundPoint(object.userData.box);
+                : isOverGround && containsGroundPoint(box))
+                || (model?.visible
+                    && raycaster.intersectObject(model).length > 0);
             if (isHit)
                 return object.name;
         }

@@ -24,6 +24,9 @@
     [Parameter, EditorRequired]
     public VisibilityModel Visibility { get; set; } = null!;
 
+    [Parameter, EditorRequired]
+    public SceneHistory History { get; set; } = null!;
+
     [Parameter]
     public EventCallback SceneChanged { get; set; }
 
@@ -88,28 +91,35 @@
     public Task SelectAll()
         => Commit(Selection.SelectAll());
 
+    /// <summary>Where the camera looks, on the ground.</summary>
+    public Point2d GetViewCenter()
+        => _viewport?.Invoke<Point2d>("getViewCenter") ?? default;
+
     /// <summary>
     /// Turns the selected objects and their descendants by
     /// <paramref name="angle"/> about <paramref name="pivot"/>, then moves them
-    /// by <paramref name="offset"/>.
+    /// by <paramref name="offset"/>, in one step to undo with the rest of the
+    /// <paramref name="drag"/>.
     /// </summary>
     [JSInvokable]
-    public Task Transform(Point2d pivot, Point2d offset, double angle)
+    public Task Transform(int drag, Point2d pivot, Point2d offset, double angle)
     {
         var motion = new Pose2d(pivot.X + offset.X, pivot.Y + offset.Y, angle);
-        Scene.Edit(Selection.SelectedIds, primitive =>
-        {
-            var (_, box, _) = primitive;
-            var (x, y) = motion.TransformPoint(
-                new(box.Pose.X - pivot.X, box.Pose.Y - pivot.Y));
-            return primitive with
+        History.Record(
+            () => Scene.Edit(Selection.SelectedIds, primitive =>
             {
-                Box = new(
-                    new(x, y, box.Pose.Theta + angle),
-                    box.HalfLength,
-                    box.HalfWidth)
-            };
-        });
+                var (_, box, _) = primitive;
+                var (x, y) = motion.TransformPoint(
+                    new(box.Pose.X - pivot.X, box.Pose.Y - pivot.Y));
+                return primitive with
+                {
+                    Box = new(
+                        new(x, y, box.Pose.Theta + angle),
+                        box.HalfLength,
+                        box.HalfWidth)
+                };
+            }),
+            (nameof(Transform), drag));
 
         StateHasChanged();
         return SceneChanged.InvokeAsync();

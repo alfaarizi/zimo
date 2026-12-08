@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import {
+    RoomEnvironment
+} from 'three/addons/environments/RoomEnvironment.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
@@ -8,6 +11,7 @@ import {
     CSS2DRenderer
 } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createGizmo } from './gizmo.js';
+import { load as loadModel } from './models.js';
 import { createPicker } from './picking.js';
 
 // pixels squared
@@ -71,7 +75,9 @@ export function initialize(host, dotNetHelper) {
         color: 0x2684ff,
         linewidth: 2,
         depthTest: false,
-        depthWrite: false
+        depthWrite: false,
+        // Transparent, to be drawn after transparent objects too.
+        transparent: true
     });
 
     const objects = new Map();
@@ -89,6 +95,7 @@ export function initialize(host, dotNetHelper) {
 
     let revision = 0;
     let frame = null;
+    let environment = null;
     let clickOrigin = null;
     let selection = { selectedIds: [], activeId: null };
 
@@ -186,6 +193,7 @@ export function initialize(host, dotNetHelper) {
             object.renderOrder = drawOrder.length;
             object.userData.box = box;
             object.userData.revision = revision;
+            setModel(object, style.model);
             drawOrder.push(object);
         }
 
@@ -196,6 +204,77 @@ export function initialize(host, dotNetHelper) {
 
         setSelection(selectedIds, activeId);
         setVisibility(hiddenIds);
+    }
+
+    // Draws the model at url, if any, in the object.
+    function setModel(object, url) {
+        const { userData } = object;
+        if (userData.url === url) {
+            if (userData.model)
+                fitModel(object);
+            return;
+        }
+
+        userData.url = url;
+        userData.model?.removeFromParent();
+        userData.model = null;
+        if (!url)
+            return;
+
+        loadModel(url).then(asset => {
+            // Unless removed or given another model while loading.
+            if (!object.parent || userData.url !== url)
+                return;
+
+            userData.asset = asset;
+            userData.model = asset.create();
+            userData.model.matrixAutoUpdate = false;
+            object.add(userData.model);
+            scene.environment ??= createEnvironment();
+            fitModel(object);
+            requestRender();
+        }, console.error);
+    }
+
+    // As large as fits the box unstretched, upright on the ground, drawn just
+    // after the box. The box's scale, applied to its children, is undone.
+    function fitModel({ renderOrder, userData: { box, asset, model } }) {
+        const { center, size } = asset;
+        const width = 2 * box.halfWidth;
+        const length = 2 * box.halfLength;
+        const scale = Math.min(width / size.x, length / size.y);
+        // Not when the box or the model is flat, or the model a point.
+        model.visible = scale > 0 && scale < Infinity;
+        if (!model.visible)
+            return;
+
+        const x = scale / width;
+        const y = scale / length;
+        model.matrix.set(
+            x, 0, 0, -x * center.x,
+            0, y, 0, -y * center.y,
+            0, 0, scale, -scale * (center.z + size.z / 2),
+            0, 0, 0, 1);
+        model.matrixWorldNeedsUpdate = true;
+
+        // On meshes, as groups would order them after every box.
+        if (model.userData.renderOrder === renderOrder)
+            return;
+        model.userData.renderOrder = renderOrder;
+        model.traverse(node => {
+            if (!node.isGroup)
+                node.renderOrder = renderOrder + 0.5;
+        });
+    }
+
+    // Light for the models' physically based materials.
+    function createEnvironment() {
+        const generator = new THREE.PMREMGenerator(renderer);
+        const room = new RoomEnvironment();
+        environment = generator.fromScene(room, 0.04);
+        room.dispose();
+        generator.dispose();
+        return environment.texture;
     }
 
     function setSelection(selectedIds, activeId) {
@@ -256,6 +335,12 @@ export function initialize(host, dotNetHelper) {
             y += pose.y / anchors.length;
         }
         gizmo.moveTo({ x, y });
+    }
+
+    // Where the camera looks, on the ground.
+    function getViewCenter() {
+        const { x, y } = controls.target;
+        return { x, y };
     }
 
     function onPointerDown(event) {
@@ -339,10 +424,17 @@ export function initialize(host, dotNetHelper) {
         planeGeometry.dispose();
         outlineGeometry.dispose();
         outlineMaterial.dispose();
+        environment?.dispose();
         renderer.dispose();
         canvas.remove();
         labelRenderer.domElement.remove();
     }
 
-    return { setBoxes, setSelection, setVisibility, dispose };
+    return {
+        setBoxes,
+        setSelection,
+        setVisibility,
+        getViewCenter,
+        dispose
+    };
 }

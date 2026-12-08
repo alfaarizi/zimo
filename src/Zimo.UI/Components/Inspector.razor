@@ -8,7 +8,10 @@
 {
     var ids = Selection.SelectedIds;
 
-    <section class="inspector" aria-label="Inspector">
+    @* A change event commits a field, ending the step its edits merge into. *@
+    <section class="inspector"
+             aria-label="Inspector"
+             @onchange="() => _commits++">
         <h2 class="header">Inspector</h2>
         <div class="subject">
             @(ids.Count == 1 ? ids.First() : $"{ids.Count} objects")
@@ -40,11 +43,16 @@
     [Parameter, EditorRequired]
     public SelectionModel Selection { get; set; } = null!;
 
+    [Parameter, EditorRequired]
+    public SceneHistory History { get; set; } = null!;
+
     [Parameter]
     public EventCallback SceneChanged { get; set; }
 
     // The field last given an invalid value, and for which selection.
     private (Field, long)? _invalid;
+
+    private int _commits;
 
     // The owners' fields, those of each record in a fieldset.
     private RenderFragment Fields(Field owner, IReadOnlyList<object> owners)
@@ -133,9 +141,11 @@
 
         try
         {
-            Scene.Edit(
-                Selection.SelectedIds,
-                box => (BoxPrimitive)field.Set(box, value));
+            History.Record(
+                () => Scene.Edit(
+                    Selection.SelectedIds,
+                    box => (BoxPrimitive)field.Set(box, value)),
+                (field, _commits));
         }
         // Refused by its record.
         catch (ArgumentException)
