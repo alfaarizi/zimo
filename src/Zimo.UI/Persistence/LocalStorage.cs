@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.JSInterop;
 
 namespace Zimo.UI.Persistence;
@@ -10,23 +11,16 @@ namespace Zimo.UI.Persistence;
 /// </summary>
 public sealed class LocalStorage(IJSRuntime js, ILogger<LocalStorage> logger)
 {
-    private static readonly JsonSerializerOptions Options
-        = new(JsonSerializerOptions.Web)
-        {
-            RespectNullableAnnotations = true,
-            RespectRequiredConstructorParameters = true
-        };
-
     private readonly IJSInProcessRuntime _js = (IJSInProcessRuntime)js;
 
-    public T? Get<T>(string key)
+    public T? Get<T>(string key, JsonTypeInfo<T> typeInfo)
     {
         try
         {
             var json = _js.Invoke<string?>("localStorage.getItem", key);
             return json is null
                 ? default
-                : JsonSerializer.Deserialize<T>(json, Options);
+                : JsonSerializer.Deserialize(json, typeInfo);
         }
         catch (Exception exception)
             when (exception is JSException or JsonException or ArgumentException)
@@ -37,14 +31,14 @@ public sealed class LocalStorage(IJSRuntime js, ILogger<LocalStorage> logger)
     }
 
     // Unsaved when storage is full or off, as the page works on without it.
-    public void Set<T>(string key, T value)
+    public void Set<T>(string key, T value, JsonTypeInfo<T> typeInfo)
     {
         try
         {
             _js.InvokeVoid(
                 "localStorage.setItem",
                 key,
-                JsonSerializer.Serialize(value, Options));
+                JsonSerializer.Serialize(value, typeInfo));
         }
         catch (JSException exception)
         {

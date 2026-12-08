@@ -11,8 +11,6 @@
 @inject LocalStorage Storage
 @implements IDisposable
 
-<PageTitle>Zimo</PageTitle>
-
 <div class="workspace">
     <aside class="sidebar">
         <SceneTree Scene="@_scene"
@@ -83,7 +81,8 @@
 
     protected override void OnInitialized()
     {
-        var state = Storage.Get<WorkspaceState>(StorageKey);
+        var state = Storage.Get(
+            StorageKey, AppJsonContext.Default.WorkspaceState);
         _scene.ReplaceBoxes(state?.Boxes ?? SampleBoxes);
         _scene.AddRule(scene =>
         {
@@ -142,11 +141,14 @@
         if (Versions == _savedVersions)
             return;
         _savedVersions = Versions;
-        Storage.Set(StorageKey, new WorkspaceState(
-            [.. _scene.Boxes],
-            [.. _selection.SelectedIds],
-            _selection.ActiveId,
-            _visibility.Overrides));
+        Storage.Set(
+            StorageKey,
+            new WorkspaceState(
+                [.. _scene.Boxes],
+                [.. _selection.SelectedIds],
+                _selection.ActiveId,
+                _visibility.Overrides),
+            AppJsonContext.Default.WorkspaceState);
     }
 
     public void Dispose()
@@ -158,11 +160,4 @@
         _pageHiddenListener?.Dispose();
         _dotNetHelper?.Dispose();
     }
-
-    // What a reload restores: the scene, and how it is selected and shown.
-    private sealed record WorkspaceState(
-        BoxPrimitive[] Boxes,
-        string[] SelectedIds,
-        string? ActiveId,
-        IReadOnlyDictionary<string, bool> Visibility);
 }

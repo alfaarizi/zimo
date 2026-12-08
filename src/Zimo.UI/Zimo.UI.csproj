@@ -5,6 +5,12 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+    <!-- Text is formatted and parsed invariantly: no ICU data to load. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- No local time is shown: no time zone data to load. -->
+    <InvariantTimezone>true</InvariantTimezone>
+    <!-- The files and hashes the service worker caches. -->
+    <ServiceWorkerAssetsManifest>service-worker-assets.js</ServiceWorkerAssetsManifest>
   </PropertyGroup>
 
   <ItemGroup>
@@ -12,6 +18,19 @@
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.12" PrivateAssets="all" />
     <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components" Version="5.1.0" />
     <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components.Icons" Version="5.1.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ServiceWorker
+      Include="wwwroot\service-worker.js"
+      PublishedContent="wwwroot\service-worker.published.js" />
+  </ItemGroup>
+
+  <!-- Unused icon sets, never loaded. Release builds trim them instead. -->
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <BlazorWebAssemblyLazyLoad Include="Microsoft.FluentUI.AspNetCore.Components.Icons.Color.wasm" />
+    <BlazorWebAssemblyLazyLoad Include="Microsoft.FluentUI.AspNetCore.Components.Icons.Filled.wasm" />
+    <BlazorWebAssemblyLazyLoad Include="Microsoft.FluentUI.AspNetCore.Components.Icons.Light.wasm" />
   </ItemGroup>
 
   <ItemGroup>

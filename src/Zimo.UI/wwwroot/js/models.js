@@ -1,14 +1,25 @@
-import * as THREE from 'three';
+import * as THREE from './three.js';
+import {
+    DRACO_DECODER_PATH,
+    DRACOLoader,
+    GLTFLoader,
+    MeshoptDecoder,
+    SkeletonUtils
+} from './three.js';
 
 // By url, as promises.
 const assets = new Map();
-const material = new THREE.MeshStandardMaterial({
+
+// Shared by every model.
+export const material = new THREE.MeshStandardMaterial({
     color: 0xdde2e8,
     metalness: 0.05,
     roughness: 0.72,
     side: THREE.DoubleSide
 });
-let loader = null;
+const loader = new GLTFLoader()
+    .setDRACOLoader(new DRACOLoader().setDecoderPath(DRACO_DECODER_PATH))
+    .setMeshoptDecoder(MeshoptDecoder);
 
 // Imported models are kept by the browser for reloads, at urls naming their
 // content by its SHA-256 digest, as RFC 6920 does.
@@ -54,27 +65,6 @@ async function read(url) {
     return file.arrayBuffer();
 }
 
-// Loaded only once a model is.
-async function createLoader() {
-    const [
-        { GLTFLoader },
-        { DRACOLoader },
-        { MeshoptDecoder },
-        { clone }
-    ] = await Promise.all([
-        import('three/addons/loaders/GLTFLoader.js'),
-        import('three/addons/loaders/DRACOLoader.js'),
-        import('three/addons/libs/meshopt_decoder.module.js'),
-        import('three/addons/utils/SkeletonUtils.js')
-    ]);
-
-    const gltf = new GLTFLoader()
-        .setDRACOLoader(new DRACOLoader().setDecoderPath(
-            import.meta.resolve('three/addons/libs/draco/gltf/')))
-        .setMeshoptDecoder(MeshoptDecoder);
-    return { gltf, clone };
-}
-
 /**
  * The glTF model at url, drawn and turned as Starlight does its aircraft: in
  * its matte, neutral material, which the sky lights on every side but the
@@ -85,11 +75,10 @@ export function load(url) {
     if (assets.has(url))
         return assets.get(url);
 
-    loader ??= createLoader();
-    const asset = loader.then(async ({ gltf, clone }) => {
+    const asset = (async () => {
         const { scene, scenes } = url.startsWith(STORED_URL_PREFIX)
-            ? await gltf.parseAsync(await read(url), '')
-            : await gltf.loadAsync(url);
+            ? await loader.parseAsync(await read(url), '')
+            : await loader.loadAsync(url);
         const model = scene ?? scenes[0];
         model.rotation.set(Math.PI / 2, 0, Math.PI);
         model.traverse(node => {
@@ -107,11 +96,11 @@ export function load(url) {
             throw new Error('The model has no geometry.');
 
         return {
-            create: () => clone(root),
+            create: () => SkeletonUtils.clone(root),
             center: bounds.getCenter(new THREE.Vector3()),
             size: bounds.getSize(new THREE.Vector3())
         };
-    });
+    })();
 
     // So that it loads again when next asked.
     asset.catch(() => assets.delete(url));
@@ -161,3 +150,8 @@ export function retain(urls) {
         };
     }).catch(error => console.warn('Failed to delete unused models.', error));
 }
+
+// Preloads stored models while the app starts; failures surface on use.
+transact('readonly', models => models.getAllKeys())
+    .then(urls => urls.forEach(url => load(url).catch(() => {})))
+    .catch(() => {});

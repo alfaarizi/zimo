@@ -1,6 +1,4 @@
 .workspace {
-    --tree-width: 240px;
-
     position: relative;
     display: grid;
     grid-template-columns: var(--tree-width) minmax(0, 1fr);

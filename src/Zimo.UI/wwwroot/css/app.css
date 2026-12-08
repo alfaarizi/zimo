@@ -6,6 +6,17 @@
   min-height: 100%;
 }
 
+/* The scene tree's width, shared by the workspace and its skeleton. */
+:root {
+  --tree-width: 240px;
+}
+
+/* The viewport's, so its edges stay that color while resizing. Outranks
+   Fluent UI's body rule, which loads later. */
+html body {
+  background-color: #2b3440;
+}
+
 #main-menu {
   padding-top: 12px;
   height: 100%;
@@ -72,35 +83,67 @@
     content: "An error has occurred. "
   }
 
-.loading-progress {
-  position: relative;
-  display: block;
-  width: 8rem;
-  height: 8rem;
-  margin: 20vh auto 1rem auto;
+/* The workspace's skeleton, over the app but under its error bar, until the
+   viewport has drawn. In Fluent UI's font, which it sets only once loaded. */
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  display: grid;
+  grid-template: 44px 1fr / var(--tree-width) 1fr;
+  background-color: #2b3440;
+  font-family: "Segoe UI", "Segoe UI Web (West European)", -apple-system,
+    BlinkMacSystemFont, Roboto, "Helvetica Neue", sans-serif;
 }
 
-  .loading-progress circle {
-    fill: none;
-    stroke: #e0e0e0;
-    stroke-width: 0.6rem;
-    transform-origin: 50% 50%;
-    transform: rotate(-90deg);
-  }
+body:has(.viewport[data-drawn]) #splash {
+  display: none;
+}
 
-    .loading-progress circle:last-child {
-      stroke: #1b6ec2;
-      stroke-dasharray: calc(3.141 * var(--blazor-load-percentage, 0%) * 0.8), 500%;
-      transition: stroke-dasharray 0.05s ease-in-out;
-    }
-
-.loading-progress-text {
+/* Blazor's download progress, along the header's bottom. */
+#splash::after {
+  content: "";
   position: absolute;
-  text-align: center;
-  font-weight: bold;
-  inset: calc(20vh + 3.25rem) 0 auto 0.2rem;
+  top: 42px;
+  left: 0;
+  width: var(--blazor-load-percentage, 0%);
+  height: 2px;
+  background-color: #70bafa;
 }
 
-  .loading-progress-text:after {
-    content: var(--blazor-load-percentage-text, "Loading");
+.splash-header {
+  grid-column: 1 / -1;
+  padding: 6px 16px;
+  background-color: #15181e;
+  color: #fff;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 32px;
+}
+
+.splash-tree {
+  padding: 8px 16px 4px;
+  background-color: #21262e;
+  color: #cdcfd2;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+/* The layout's menu button, shown at its mobile width. */
+@media (max-width: 768px) {
+  .splash-header {
+    padding-left: 56px;
   }
+
+  .splash-header::before {
+    content: "";
+    position: absolute;
+    top: 16px;
+    left: 28px;
+    width: 16px;
+    height: 1px;
+    background-color: #fff;
+    box-shadow: 0 5px #fff, 0 10px #fff;
+  }
+}

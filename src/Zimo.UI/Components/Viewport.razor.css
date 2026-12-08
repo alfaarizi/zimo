@@ -7,6 +7,13 @@
     overflow: hidden;
 }
 
+/* Exactly the host's size, even fractional, as its buffer follows it. */
+.viewport ::deep canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
 /* Over the canvas, letting the pointer through. */
 .viewport ::deep .labels {
     position: absolute;

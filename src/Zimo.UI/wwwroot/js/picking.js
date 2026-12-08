@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 // pixels squared
 const PICK_TOLERANCE_SQUARED = 25;

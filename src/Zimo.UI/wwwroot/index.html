@@ -11,23 +11,34 @@
     <link rel="stylesheet" href="css/app.css" />
     <link rel="icon" type="image/x-icon" href="favicon.ico" />
     <link href="Zimo.UI.styles.css" rel="stylesheet" />
-    <script type="importmap">
-    {
-        "imports": {
-            "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
-            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
-        }
-    }
+    <!-- Fetched with the stylesheet importing it, not after. -->
+    <link rel="preload" href="_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.bundle.scp.css" as="style" />
+    <script type="importmap"></script>
+    <!-- Loaded while .NET starts, not on first import. -->
+    <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/+esm" />
+    <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/controls/OrbitControls.js/+esm" />
+    <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/renderers/CSS2DRenderer.js/+esm" />
+    <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/lines/LineSegments2.js/+esm" />
+    <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/loaders/GLTFLoader.js/+esm" />
+    <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/loaders/DRACOLoader.js/+esm" />
+    <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/meshopt_decoder.module.js/+esm" />
+    <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/utils/SkeletonUtils.js/+esm" />
+    <script type="module">
+        // Fluent UI's first, as Blazor waits for it to fetch .NET.
+        import './_content/Microsoft.FluentUI.AspNetCore.Components/Microsoft.FluentUI.AspNetCore.Components.lib.module.js';
+        import './js/page.js';
+        import './js/scene-tree.js';
+        import './js/toolbar.js';
+        import './js/viewport.js';
     </script>
 </head>
 
 <body>
-    <div id="app">
-        <svg class="loading-progress">
-            <circle r="40%" cx="50%" cy="50%" />
-            <circle r="40%" cx="50%" cy="50%" />
-        </svg>
-        <div class="loading-progress-text"></div>
+    <div id="app"></div>
+
+    <div id="splash" role="progressbar" aria-label="Loading">
+        <div class="splash-header">Zimo.UI</div>
+        <div class="splash-tree">Scene Tree</div>
     </div>
 
     <div id="blazor-error-ui">
@@ -36,6 +47,21 @@
         <span class="dismiss">🗙</span>
     </div>
     <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
+    <script>
+        // Caches the app for next loads once drawn, so nothing loads twice.
+        if (navigator.serviceWorker)
+            new MutationObserver((_, observer) => {
+                observer.disconnect();
+                navigator.serviceWorker.register('service-worker.js', {
+                    // Checks for updates past the HTTP cache.
+                    updateViaCache: 'none'
+                }).catch(error => console.warn(
+                    'Failed to register the service worker.', error));
+            }).observe(document.body, {
+                subtree: true,
+                attributeFilter: ['data-drawn']
+            });
+    </script>
 </body>
 
 </html>

@@ -1,3 +1,4 @@
+@using System.Text.Json
 @using Zimo.Core.Numerics
 @using Zimo.UI.Editing
 @using Zimo.UI.Selection
@@ -55,10 +56,15 @@
         if (_viewport is null)
             return;
 
+        // As source-generated JSON, faster than interop's reflection.
         if (_lastSyncedScene != (Scene, Scene.Version))
             _viewport.InvokeVoid(
-                "setBoxes", Scene.Boxes, Selection.SelectedIds,
-                Selection.ActiveId, HiddenIds());
+                "setBoxes",
+                JsonSerializer.Serialize(
+                    Scene.Boxes, AppJsonContext.Default.IReadOnlyListBoxPrimitive),
+                Selection.SelectedIds,
+                Selection.ActiveId,
+                HiddenIds());
         else
         {
             if (_lastSyncedSelection != (Selection, Selection.Version))
@@ -71,6 +77,9 @@
         _lastSyncedScene = (Scene, Scene.Version);
         _lastSyncedSelection = (Selection, Selection.Version);
         _lastSyncedVisibility = (Visibility, Visibility.Version);
+
+        if (firstRender)
+            _viewport.InvokeVoid("drawWhenLoaded");
     }
 
     // A list, not an array, which would be passed as the params array.

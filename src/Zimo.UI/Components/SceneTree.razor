@@ -50,7 +50,8 @@
     private bool _disposed;
 
     protected override void OnInitialized()
-        => _hierarchy = new(Storage.Get<string[]>(StorageKey));
+        => _hierarchy = new(
+            Storage.Get(StorageKey, AppJsonContext.Default.StringArray));
 
     protected override void OnParametersSet()
     {
@@ -72,7 +73,10 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (_lastRenderedHierarchyVersion != _hierarchy.Version)
-            Storage.Set(StorageKey, _hierarchy.ExpandedPaths);
+            Storage.Set(
+                StorageKey,
+                [.. _hierarchy.ExpandedPaths],
+                AppJsonContext.Default.StringArray);
         _lastRenderedSelection = (Selection, Selection.Version);
         _lastRenderedVisibility = (Visibility, Visibility.Version);
         _lastRenderedHierarchyVersion = _hierarchy.Version;

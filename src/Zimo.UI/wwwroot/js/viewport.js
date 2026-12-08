@@ -1,14 +1,12 @@
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
-import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import * as THREE from './three.js';
 import {
     CSS2DObject,
-    CSS2DRenderer
-} from 'three/addons/renderers/CSS2DRenderer.js';
+    CSS2DRenderer,
+    LineSegments2,
+    OrbitControls
+} from './three.js';
 import { createGizmo } from './gizmo.js';
-import { load as loadModel } from './models.js';
+import { load as loadModel, material as modelMaterial } from './models.js';
 import { createPicker } from './picking.js';
 
 // pixels squared
@@ -60,7 +58,32 @@ function createLabel(text, className) {
     return new CSS2DObject(element);
 }
 
+function createBoxMaterial(isWireframe) {
+    const material = isWireframe
+        ? new THREE.LineBasicMaterial()
+        : new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+
+    // Drawn in order, not by depth, in their exact colors.
+    material.depthTest = false;
+    material.depthWrite = false;
+    material.toneMapped = false;
+    return material;
+}
+
+// The first viewport, built while .NET starts.
+let spare = createViewport();
+
 export function initialize(host, dotNetHelper) {
+    const show = spare ?? createViewport();
+    spare = null;
+    return show(host, dotNetHelper);
+}
+
+function createViewport() {
+    // Given when shown.
+    let host = null;
+    let dotNetHelper = null;
+
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x2b3440);
 
@@ -77,14 +100,11 @@ export function initialize(host, dotNetHelper) {
     renderer.shadowMap.autoUpdate = false;
 
     const canvas = renderer.domElement;
-    host.appendChild(canvas);
 
     const labelRenderer = new CSS2DRenderer();
     labelRenderer.domElement.className = 'labels';
-    host.appendChild(labelRenderer.domElement);
 
     const controls = new OrbitControls(camera, canvas);
-    controls.listenToKeyEvents(host);
     controls.screenSpacePanning = false;
     controls.zoomToCursor = true;
 
@@ -144,10 +164,12 @@ export function initialize(host, dotNetHelper) {
     const planeGeometry = new THREE.PlaneGeometry();
     const edgeGeometry = new THREE.EdgesGeometry(planeGeometry);
 
-    // Screen-space lines, as GL lines are one device pixel wide.
-    const outlineGeometry = new LineSegmentsGeometry()
-        .fromEdgesGeometry(edgeGeometry);
-    const outlineMaterial = new LineMaterial({
+    // Screen-space lines, as GL lines are one device pixel wide. Taken from a
+    // line, as its bundle doesn't export their classes.
+    const { geometry: outlineGeometry, material: outlineMaterial }
+        = new LineSegments2();
+    outlineGeometry.fromEdgesGeometry(edgeGeometry);
+    outlineMaterial.setValues({
         color: 0x2684ff,
         linewidth: 2,
         depthTest: false,
@@ -162,6 +184,7 @@ export function initialize(host, dotNetHelper) {
     const selectionOutlines = [];
     const pick = createPicker(camera, canvas);
     const controller = new AbortController();
+    const observer = new ResizeObserver(resize);
     const gizmo = createGizmo(
         camera,
         canvas,
@@ -178,6 +201,7 @@ export function initialize(host, dotNetHelper) {
     let selection = { selectedIds: [], activeId: null };
 
     function render() {
+        cancelAnimationFrame(frame);
         frame = null;
         gizmo.update();
         ground.position.set(camera.position.x, camera.position.y, 0);
@@ -192,18 +216,18 @@ export function initialize(host, dotNetHelper) {
     }
 
     function resize() {
-        const width = host.clientWidth;
-        const height = host.clientHeight;
+        // Unrounded, as the canvas fills the host by CSS.
+        const { width, height } = host.getBoundingClientRect();
 
         if (!width || !height)
             return;
 
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
-        renderer.setSize(width, height);
+        renderer.setSize(width, height, false);
         labelRenderer.setSize(width, height);
-
-        requestRender();
+        // At once, as resizing clears the canvas.
+        render();
     }
 
     // Frames the ground within HOME_RADIUS of the origin, +X to the right and
@@ -284,11 +308,12 @@ export function initialize(host, dotNetHelper) {
             .invokeMethodAsync(method, ...args).catch(console.error);
     }
 
-    function setBoxes(boxes, selectedIds, activeId, hiddenIds) {
+    // The boxes come as JSON.
+    function setBoxes(json, selectedIds, activeId, hiddenIds) {
         revision++;
         drawOrder.length = 0;
 
-        boxes
+        const boxes = JSON.parse(json)
             .sort((a, b) => a.style.zIndex - b.style.zIndex);
 
         for (const { id, box, style } of boxes) {
@@ -299,15 +324,7 @@ export function initialize(host, dotNetHelper) {
                 if (object)
                     remove(id, object);
 
-                const material = isWireframe
-                    ? new THREE.LineBasicMaterial()
-                    : new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-
-                // draw in order rather than by depth, in their exact colors.
-                material.depthTest = false;
-                material.depthWrite = false;
-                material.toneMapped = false;
-
+                const material = createBoxMaterial(isWireframe);
                 object = isWireframe
                     ? new THREE.LineSegments(edgeGeometry, material)
                     : new THREE.Mesh(planeGeometry, material);
@@ -370,7 +387,7 @@ export function initialize(host, dotNetHelper) {
         if (!url)
             return;
 
-        loadModel(url).then(asset => {
+        userData.loading = loadModel(url).then(asset => {
             // Unless removed or given another model while loading.
             if (!object.parent || userData.url !== url)
                 return;
@@ -484,6 +501,14 @@ export function initialize(host, dotNetHelper) {
         gizmo.moveTo({ x, y });
     }
 
+    // Draws once the models have settled, then flags the host for the page.
+    async function drawWhenLoaded() {
+        await Promise.all(
+            [...objects.values()].map(object => object.userData.loading));
+        render();
+        host.dataset.drawn = '';
+    }
+
     // Where the camera looks, on the ground.
     function getViewCenter() {
         const { x, y } = controls.target;
@@ -538,25 +563,6 @@ export function initialize(host, dotNetHelper) {
         event.preventDefault();
     }
 
-    const { signal } = controller;
-    canvas.addEventListener('pointerdown', onPointerDown, { signal });
-    canvas.addEventListener('pointermove', onPointerMove, { signal });
-    canvas.addEventListener('click', onClick, { signal });
-    host.addEventListener('keydown', onKeyDown, { signal });
-    // When the page is left, as keys move the view without ending a gesture.
-    document.addEventListener('visibilitychange', () => {
-        if (document.hidden)
-            saveView();
-    }, { signal });
-
-    const observer = new ResizeObserver(resize);
-    observer.observe(host);
-
-    controls.addEventListener('change', requestRender);
-    controls.addEventListener('end', saveView);
-    resize();
-    restoreView();
-
     function dispose() {
         observer.disconnect();
         controller.abort();
@@ -585,11 +591,51 @@ export function initialize(host, dotNetHelper) {
         labelRenderer.domElement.remove();
     }
 
-    return {
-        setBoxes,
-        setSelection,
-        setVisibility,
-        getViewCenter,
-        dispose
+    // Compiles shaders while the page loads, not on first draw: the scene's,
+    // and those of boxes, outlines and models to come.
+    renderer.compile(scene, camera);
+    renderer.compile(
+        new THREE.Group().add(
+            new THREE.Mesh(planeGeometry, createBoxMaterial(false)),
+            new THREE.LineSegments(edgeGeometry, createBoxMaterial(true)),
+            new LineSegments2(outlineGeometry, outlineMaterial),
+            Object.assign(
+                new THREE.Mesh(planeGeometry, modelMaterial),
+                { receiveShadow: true })),
+        camera,
+        scene);
+
+    return function show(element, helper) {
+        host = element;
+        dotNetHelper = helper;
+        host.append(canvas, labelRenderer.domElement);
+        controls.listenToKeyEvents(host);
+
+        const { signal } = controller;
+        canvas.addEventListener('pointerdown', onPointerDown, { signal });
+        canvas.addEventListener('pointermove', onPointerMove, { signal });
+        canvas.addEventListener('click', onClick, { signal });
+        host.addEventListener('keydown', onKeyDown, { signal });
+        // On leaving the page, as keys move the view without ending a gesture.
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden)
+                saveView();
+        }, { signal });
+
+        observer.observe(host);
+
+        controls.addEventListener('change', requestRender);
+        controls.addEventListener('end', saveView);
+        resize();
+        restoreView();
+
+        return {
+            setBoxes,
+            setSelection,
+            setVisibility,
+            drawWhenLoaded,
+            getViewCenter,
+            dispose
+        };
     };
 }
