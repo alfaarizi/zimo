@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Zimo.Core.Numerics;
 
 /// <summary>
@@ -18,6 +20,7 @@ public readonly record struct Pose2d
     /// </summary>
     public static Pose2d Identity => default;
 
+    [JsonConstructor]
     public Pose2d(double x, double y, double theta)
     {
         X = x;

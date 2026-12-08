@@ -11,6 +11,12 @@ public sealed class VisibilityModel
         = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// The paths whose visibility differs from their parents', and theirs.
+    /// </summary>
+    public IReadOnlyDictionary<string, bool> Overrides
+        => _overrides;
+
+    /// <summary>
     /// Incremented when a path is hidden or shown.
     /// </summary>
     public long Version { get; private set; }

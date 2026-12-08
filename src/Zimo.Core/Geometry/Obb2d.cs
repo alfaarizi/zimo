@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Zimo.Core.Numerics;
 
 namespace Zimo.Core.Geometry;
@@ -8,6 +9,7 @@ public readonly record struct Obb2d
     public double HalfLength { get; }
     public double HalfWidth { get; }
 
+    [JsonConstructor]
     public Obb2d(Pose2d pose, double halfLength, double halfWidth)
     {
         if (!double.IsFinite(pose.X)

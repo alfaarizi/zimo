@@ -14,6 +14,9 @@ import { createPicker } from './picking.js';
 // pixels squared
 const CLICK_TOLERANCE_SQUARED = 16;
 
+// Under which the view is kept: the camera's position, then its target.
+const VIEW_KEY = 'zimo.view';
+
 // The radius, in meters, of the ground first in view.
 const HOME_RADIUS = 28;
 
@@ -213,6 +216,32 @@ export function initialize(host, dotNetHelper) {
             .set(0, 1, -0.8)
             .setLength(HOME_RADIUS / Math.sin(fit));
         controls.update();
+    }
+
+    // The view as last left, if readable, else the home view.
+    function restoreView() {
+        try {
+            const view = JSON.parse(localStorage.getItem(VIEW_KEY)) ?? [];
+            if (view.length === 6 && view.every(Number.isFinite)) {
+                camera.position.fromArray(view);
+                controls.target.fromArray(view, 3);
+                controls.update();
+                return;
+            }
+        } catch (error) {
+            console.warn('Failed to read the view.', error);
+        }
+        frameHome();
+    }
+
+    // Unsaved when storage is full or off, as the page works on without it.
+    function saveView() {
+        try {
+            localStorage.setItem(VIEW_KEY, JSON.stringify(
+                [...camera.position.toArray(), ...controls.target.toArray()]));
+        } catch (error) {
+            console.warn('Failed to save the view.', error);
+        }
     }
 
     // Fits the key light's shadow to the shown models, for the sharpest one.
@@ -514,13 +543,19 @@ export function initialize(host, dotNetHelper) {
     canvas.addEventListener('pointermove', onPointerMove, { signal });
     canvas.addEventListener('click', onClick, { signal });
     host.addEventListener('keydown', onKeyDown, { signal });
+    // When the page is left, as keys move the view without ending a gesture.
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden)
+            saveView();
+    }, { signal });
 
     const observer = new ResizeObserver(resize);
     observer.observe(host);
 
     controls.addEventListener('change', requestRender);
+    controls.addEventListener('end', saveView);
     resize();
-    frameHome();
+    restoreView();
 
     function dispose() {
         observer.disconnect();
@@ -530,6 +565,7 @@ export function initialize(host, dotNetHelper) {
             cancelAnimationFrame(frame);
 
         controls.removeEventListener('change', requestRender);
+        controls.removeEventListener('end', saveView);
         controls.dispose();
 
         for (const [id, object] of objects)

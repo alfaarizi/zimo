@@ -1,7 +1,9 @@
+@using Zimo.UI.Persistence
 @using Zimo.UI.Selection
 @using Zimo.UI.Visibility
 @using Zimo.Visualization
 @inject IJSRuntime JS
+@inject LocalStorage Storage
 @implements IDisposable
 
 <div class="scene-tree">
@@ -31,7 +33,9 @@
     [Parameter]
     public EventCallback VisibilityChanged { get; set; }
 
-    private readonly SceneHierarchy _hierarchy = new();
+    private const string StorageKey = "zimo.sceneTree.expandedPaths";
+
+    private SceneHierarchy _hierarchy = null!;
 
     private ElementReference _host;
     private IJSInProcessObjectReference? _tree;
@@ -44,6 +48,9 @@
     private long _lastRenderedHierarchyVersion;
     private string? _lastRevealedId;
     private bool _disposed;
+
+    protected override void OnInitialized()
+        => _hierarchy = new(Storage.Get<string[]>(StorageKey));
 
     protected override void OnParametersSet()
     {
@@ -64,6 +71,8 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_lastRenderedHierarchyVersion != _hierarchy.Version)
+            Storage.Set(StorageKey, _hierarchy.ExpandedPaths);
         _lastRenderedSelection = (Selection, Selection.Version);
         _lastRenderedVisibility = (Visibility, Visibility.Version);
         _lastRenderedHierarchyVersion = _hierarchy.Version;

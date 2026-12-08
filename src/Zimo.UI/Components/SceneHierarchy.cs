@@ -1,15 +1,23 @@
 namespace Zimo.UI.Components;
 
-internal sealed class SceneHierarchy
+/// <summary>
+/// The scene's objects as a tree, expanded at the paths given, or else at
+/// the root.
+/// </summary>
+internal sealed class SceneHierarchy(IEnumerable<string>? expandedPaths)
 {
     private readonly Dictionary<string, SceneNode> _nodes
         = new(StringComparer.Ordinal);
 
     private readonly HashSet<string> _expandedPaths
-        = new(StringComparer.Ordinal) { ScenePath.Root };
+        = new(expandedPaths ?? [ScenePath.Root], StringComparer.Ordinal);
 
     public SceneNode Root { get; }
         = new(ScenePath.Root, "root", null);
+
+    /// <summary>The paths expanded, of the nodes in the tree.</summary>
+    public IEnumerable<string> ExpandedPaths
+        => _expandedPaths.Where(_nodes.ContainsKey);
 
     /// <summary>
     /// Incremented when the tree is rebuilt or a node expands or collapses.

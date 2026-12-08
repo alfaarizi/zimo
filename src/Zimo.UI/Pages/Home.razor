@@ -2,9 +2,14 @@
 @using Zimo.Core.Geometry
 @using Zimo.UI.Components
 @using Zimo.UI.Editing
+@using Zimo.UI.Persistence
 @using Zimo.UI.Selection
 @using Zimo.UI.Visibility
 @using Zimo.Visualization
+@using Zimo.Visualization.Primitives
+@inject IJSRuntime JS
+@inject LocalStorage Storage
+@implements IDisposable
 
 <PageTitle>Zimo</PageTitle>
 
@@ -35,29 +40,51 @@
 </div>
 
 @code {
+    private const string StorageKey = "zimo.workspace";
+
+    // How long the workspace stays unchanged before it is saved, so that a
+    // drag is saved once.
+    private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(0.5);
+
+    // The scene shown before any is saved.
+    private static readonly BoxPrimitive[] SampleBoxes =
+    [
+        new(
+            "obstacle",
+            new Obb2d(new(5, 2, 0), 1, 1),
+            new VisualStyle(0x89939f, FillMode.Solid)),
+        new(
+            "vehicle",
+            new Obb2d(new(4, 2, Math.PI / 4), 2, 1),
+            new VisualStyle(0x269568, FillMode.Solid))
+    ];
+
     private readonly Scene _scene;
     private readonly SelectionModel _selection;
     private readonly SceneHistory _history;
     private readonly VisibilityModel _visibility = new();
+    private readonly Timer _saveTimer;
     private Viewport _viewport = null!;
+    private IJSInProcessObjectReference? _pageHiddenListener;
+    private DotNetObjectReference<Home>? _dotNetHelper;
+    private (long Scene, long Selection, long Visibility) _savedVersions;
+    private bool _disposed;
 
     public Home()
     {
         _scene = new Scene();
         _selection = new SelectionModel(_scene);
         _history = new SceneHistory(_scene);
+        _saveTimer = new Timer(_ => InvokeAsync(Save));
     }
+
+    private (long Scene, long Selection, long Visibility) Versions
+        => (_scene.Version, _selection.Version, _visibility.Version);
 
     protected override void OnInitialized()
     {
-        _scene.SetBox(
-            "obstacle",
-            new Obb2d(new(5, 2, 0), 1, 1),
-            new VisualStyle(0x89939f, FillMode.Solid));
-        _scene.SetBox(
-            "vehicle",
-            new Obb2d(new(4, 2, Math.PI / 4), 2, 1),
-            new VisualStyle(0x269568, FillMode.Solid));
+        var state = Storage.Get<WorkspaceState>(StorageKey);
+        _scene.ReplaceBoxes(state?.Boxes ?? SampleBoxes);
         _scene.AddRule(scene =>
         {
             if (!scene.TryGetBox("vehicle", out var vehicle))
@@ -70,5 +97,72 @@
                 vehicle.Style with { Color = hit ? 0xc45348u : 0x269568u });
             scene.SetBox("vehicle/bounds", vehicle.Box.GetAabb());
         });
+        if (state is not null)
+        {
+            _selection.Select(
+                state.SelectedIds, SelectionOperation.Replace, state.ActiveId);
+            // Ancestors first, as a path's visibility resets its descendants'.
+            foreach (var (path, visible)
+                     in state.Visibility.OrderBy(entry => entry.Key.Length))
+                _visibility.SetVisible(path, visible);
+        }
+        // Nothing to save yet: it is as stored, or the sample.
+        _savedVersions = Versions;
     }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Versions != _savedVersions)
+            _saveTimer.Change(SaveDelay, Timeout.InfiniteTimeSpan);
+        if (!firstRender)
+            return;
+
+        using var page = await JS.InvokeAsync<IJSInProcessObjectReference>(
+            "import", "./js/page.js");
+        await using var models = await JS.InvokeAsync<IJSObjectReference>(
+            "import", "./js/models.js");
+        if (_disposed)
+            return;
+
+        // Saves at once when the page is hidden, as it is before a reload.
+        _dotNetHelper = DotNetObjectReference.Create(this);
+        _pageHiddenListener = page.Invoke<IJSInProcessObjectReference>(
+            "onHidden", _dotNetHelper, nameof(Save));
+        // Drops the models stored for objects that are gone.
+        await models.InvokeVoidAsync(
+            "retain", _scene.Boxes.Select(box => box.Style.Model).OfType<Uri>());
+    }
+
+    /// <summary>
+    /// Saves the workspace, if changed, for a reload to restore.
+    /// </summary>
+    [JSInvokable]
+    public void Save()
+    {
+        if (Versions == _savedVersions)
+            return;
+        _savedVersions = Versions;
+        Storage.Set(StorageKey, new WorkspaceState(
+            [.. _scene.Boxes],
+            [.. _selection.SelectedIds],
+            _selection.ActiveId,
+            _visibility.Overrides));
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _saveTimer.Dispose();
+        Save();
+        _pageHiddenListener?.InvokeVoid("dispose");
+        _pageHiddenListener?.Dispose();
+        _dotNetHelper?.Dispose();
+    }
+
+    // What a reload restores: the scene, and how it is selected and shown.
+    private sealed record WorkspaceState(
+        BoxPrimitive[] Boxes,
+        string[] SelectedIds,
+        string? ActiveId,
+        IReadOnlyDictionary<string, bool> Visibility);
 }
