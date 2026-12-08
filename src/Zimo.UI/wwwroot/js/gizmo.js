@@ -59,7 +59,8 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
             depthTest: false,
             depthWrite: false,
             // Transparent, to be drawn after transparent objects too.
-            transparent: true
+            transparent: true,
+            toneMapped: false
         });
 
         const handle = new THREE.Mesh(geometry, material);

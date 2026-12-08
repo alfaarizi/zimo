@@ -1,8 +1,5 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import {
-    RoomEnvironment
-} from 'three/addons/environments/RoomEnvironment.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
@@ -17,6 +14,42 @@ import { createPicker } from './picking.js';
 // pixels squared
 const CLICK_TOLERANCE_SQUARED = 16;
 
+// The radius, in meters, of the ground first in view.
+const HOME_RADIUS = 28;
+
+// Toward the key light, as the Starlight viewer places it.
+const KEY_LIGHT_DIRECTION = new THREE.Vector3(0.48, 0.36, -1).normalize();
+
+// The ground's color: the background, shadowed on top as the Starlight
+// viewer's floor is, and ruled in its grid's colors every 5 m, then, where
+// those cells shrink under 20 px, every 50, 500 and so on, to the horizon.
+const GROUND_FRAGMENT = `
+    float shade = cameraPosition.z < 0.0 ? 1.0 - getShadowMask() : 0.0;
+    vec3 ground = color * (1.0 - opacity * shade);
+    vec2 dx = dFdx(vGround), dy = dFdy(vGround);
+    vec2 pixel = sqrt(dx * dx + dy * dy);
+    vec2 lod = max(log(pixel * 20.0 / 5.0) / log(10.0), 0.0);
+    vec4 spacing = 5.0 * pow(vec4(10.0), floor(lod).xyxy + vec4(0, 0, 1, 1));
+    vec4 offset = abs(fract(vGround.xyxy / spacing + 0.5) - 0.5) * spacing;
+    vec4 lines = (1.0 - min(offset / pixel.xyxy, 1.0))
+        * vec4(1.0 - fract(lod), 1.0, 1.0);
+    vec2 axes = 1.0 - min(abs(vGround) / pixel, 1.0);
+    gl_FragColor = vec4(mix(
+        mix(ground, lineColor, max(max(lines.x, lines.y), max(lines.z, lines.w))),
+        axisColor, max(axes.x, axes.y)), 1.0);`;
+
+// At a box's corner, apart from the labels of concentric objects, or over
+// the top of a model drawn in its place, as Starlight labels aircraft.
+function placeLabel(label, modelHeight) {
+    if (modelHeight === undefined) {
+        label.position.set(0.5, -0.5, 0);
+        label.center.set(0, 1);
+    } else {
+        label.position.set(0, 0, -modelHeight);
+        label.center.set(0.5, 1);
+    }
+}
+
 function createLabel(text, className) {
     const element = document.createElement('div');
     element.className = className;
@@ -26,14 +59,19 @@ function createLabel(text, className) {
 
 export function initialize(host, dotNetHelper) {
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xf5f6f8);
+    scene.background = new THREE.Color(0x2b3440);
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
     camera.up.set(0, 0, -1);
-    camera.position.set(6, 16, -12);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // As the Starlight viewer: past 1.5, pixels cost more than they show.
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.72;
+    renderer.shadowMap.enabled = true;
+    // Shadows move with the objects, not the camera: drawn on request.
+    renderer.shadowMap.autoUpdate = false;
 
     const canvas = renderer.domElement;
     host.appendChild(canvas);
@@ -47,9 +85,44 @@ export function initialize(host, dotNetHelper) {
     controls.screenSpacePanning = false;
     controls.zoomToCursor = true;
 
-    const grid = new THREE.GridHelper(40, 40, 0xaeb6bf, 0xd8dde3);
-    grid.rotation.x = Math.PI / 2;
-    grid.renderOrder = -2;
+    // As the Starlight viewer lights a hangar: a sky fill, and an oblique key
+    // showing the models' sides and casting their shadows.
+    const fill = new THREE.HemisphereLight(0xf4f7ff, 0x252932, 1.05);
+    fill.position.set(0, 0, -1);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    keyLight.castShadow = true;
+    Object.assign(keyLight.shadow, {
+        bias: -0.00015,
+        normalBias: 0.025,
+        radius: 4
+    });
+    keyLight.shadow.mapSize.setScalar(2048);
+
+    // Endless, as an editor's: as far as the camera sees, wherever it is.
+    const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(2, 2),
+        new THREE.ShadowMaterial({
+            color: scene.background,
+            opacity: 0.8,
+            side: THREE.DoubleSide,
+            transparent: false,
+            depthWrite: false,
+            toneMapped: false
+        }));
+    ground.scale.setScalar(camera.far);
+    ground.renderOrder = -3;
+    ground.receiveShadow = true;
+    ground.material.onBeforeCompile = shader => {
+        shader.uniforms.lineColor = { value: new THREE.Color(0x4a5664) };
+        shader.uniforms.axisColor = { value: new THREE.Color(0x56636f) };
+        shader.vertexShader = 'varying vec2 vGround;\n' + shader.vertexShader
+            .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+                vGround = (modelMatrix * vec4(transformed, 1.0)).xy;`);
+        shader.fragmentShader =
+            'uniform vec3 lineColor, axisColor;\nvarying vec2 vGround;\n'
+            + shader.fragmentShader.replace(/gl_FragColor = .*/, GROUND_FRAGMENT);
+    };
 
     const axisLength = 3;
     const axes = new THREE.AxesHelper(axisLength);
@@ -63,7 +136,7 @@ export function initialize(host, dotNetHelper) {
         axes.add(label);
     }
 
-    scene.add(grid, axes);
+    scene.add(fill, keyLight, ground, axes);
 
     const planeGeometry = new THREE.PlaneGeometry();
     const edgeGeometry = new THREE.EdgesGeometry(planeGeometry);
@@ -77,7 +150,8 @@ export function initialize(host, dotNetHelper) {
         depthTest: false,
         depthWrite: false,
         // Transparent, to be drawn after transparent objects too.
-        transparent: true
+        transparent: true,
+        toneMapped: false
     });
 
     const objects = new Map();
@@ -93,15 +167,19 @@ export function initialize(host, dotNetHelper) {
         controller.signal);
     scene.add(gizmo.object);
 
+    const casters = new THREE.Box3();
+    const casterBounds = new THREE.Sphere();
     let revision = 0;
     let frame = null;
-    let environment = null;
     let clickOrigin = null;
     let selection = { selectedIds: [], activeId: null };
 
     function render() {
         frame = null;
         gizmo.update();
+        ground.position.set(camera.position.x, camera.position.y, 0);
+        if (renderer.shadowMap.needsUpdate)
+            fitShadow();
         renderer.render(scene, camera);
         labelRenderer.render(scene, camera);
     }
@@ -123,6 +201,45 @@ export function initialize(host, dotNetHelper) {
         labelRenderer.setSize(width, height);
 
         requestRender();
+    }
+
+    // Frames the ground within HOME_RADIUS of the origin, +X to the right and
+    // +Y toward the viewer, looking down as steeply as the Starlight viewer.
+    function frameHome() {
+        const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
+        const fit = Math.min(
+            halfFov, Math.atan(Math.tan(halfFov) * camera.aspect));
+        camera.position
+            .set(0, 1, -0.8)
+            .setLength(HOME_RADIUS / Math.sin(fit));
+        controls.update();
+    }
+
+    // Fits the key light's shadow to the shown models, for the sharpest one.
+    function fitShadow() {
+        scene.updateMatrixWorld();
+        casters.makeEmpty();
+        for (const { visible, userData: { model } } of objects.values()) {
+            if (visible && model?.visible)
+                casters.expandByObject(model);
+        }
+        if (casters.isEmpty())
+            return;
+
+        // A shadow falls within the radius, across the light, of its caster.
+        const { center, radius } = casters.getBoundingSphere(casterBounds);
+        keyLight.target.position.copy(center);
+        keyLight.target.updateMatrixWorld();
+        keyLight.position
+            .copy(KEY_LIGHT_DIRECTION)
+            .multiplyScalar(2 * radius)
+            .add(center);
+        const view = keyLight.shadow.camera;
+        view.left = view.bottom = -radius;
+        view.right = view.top = radius;
+        view.near = radius / 2;
+        view.far = 6 * radius;
+        view.updateProjectionMatrix();
     }
 
     function remove(id, object) {
@@ -157,9 +274,10 @@ export function initialize(host, dotNetHelper) {
                     ? new THREE.LineBasicMaterial()
                     : new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 
-                // draw in order rather than by depth.
+                // draw in order rather than by depth, in their exact colors.
                 material.depthTest = false;
                 material.depthWrite = false;
+                material.toneMapped = false;
 
                 object = isWireframe
                     ? new THREE.LineSegments(edgeGeometry, material)
@@ -167,10 +285,9 @@ export function initialize(host, dotNetHelper) {
                 object.matrixAutoUpdate = false;
                 object.name = id;
 
-                // At a corner, apart from the labels of concentric objects.
                 const label = createLabel(id, 'label');
-                label.position.set(0.5, -0.5, 0);
-                label.center.set(0, 1);
+                placeLabel(label);
+                object.userData.label = label;
                 object.add(label);
 
                 objects.set(id, object);
@@ -206,7 +323,8 @@ export function initialize(host, dotNetHelper) {
         setVisibility(hiddenIds);
     }
 
-    // Draws the model at url, if any, in the object.
+    // Draws the model at url, if any, in place of the object's box, which
+    // stands in while it loads or if it fails to.
     function setModel(object, url) {
         const { userData } = object;
         if (userData.url === url) {
@@ -218,6 +336,8 @@ export function initialize(host, dotNetHelper) {
         userData.url = url;
         userData.model?.removeFromParent();
         userData.model = null;
+        object.material.visible = true;
+        placeLabel(userData.label);
         if (!url)
             return;
 
@@ -230,21 +350,26 @@ export function initialize(host, dotNetHelper) {
             userData.model = asset.create();
             userData.model.matrixAutoUpdate = false;
             object.add(userData.model);
-            scene.environment ??= createEnvironment();
             fitModel(object);
-            requestRender();
+            renderer.shadowMap.needsUpdate = true;
+            // Outlined only while its box is drawn.
+            setSelection(selection.selectedIds, selection.activeId);
         }, console.error);
     }
 
     // As large as fits the box unstretched, upright on the ground, drawn just
     // after the box. The box's scale, applied to its children, is undone.
-    function fitModel({ renderOrder, userData: { box, asset, model } }) {
+    function fitModel({ material, renderOrder, userData }) {
+        const { box, asset, model, label } = userData;
         const { center, size } = asset;
         const width = 2 * box.halfWidth;
         const length = 2 * box.halfLength;
         const scale = Math.min(width / size.x, length / size.y);
-        // Not when the box or the model is flat, or the model a point.
+        // Not when the box or the model is flat, or the model a point: then
+        // the box stands in.
         model.visible = scale > 0 && scale < Infinity;
+        material.visible = !model.visible;
+        placeLabel(label, model.visible ? scale * size.z : undefined);
         if (!model.visible)
             return;
 
@@ -267,16 +392,6 @@ export function initialize(host, dotNetHelper) {
         });
     }
 
-    // Light for the models' physically based materials.
-    function createEnvironment() {
-        const generator = new THREE.PMREMGenerator(renderer);
-        const room = new RoomEnvironment();
-        environment = generator.fromScene(room, 0.04);
-        room.dispose();
-        generator.dispose();
-        return environment.texture;
-    }
-
     function setSelection(selectedIds, activeId) {
         selection = { selectedIds, activeId };
 
@@ -286,7 +401,8 @@ export function initialize(host, dotNetHelper) {
 
         for (const id of selectedIds) {
             const object = objects.get(id);
-            if (!object)
+            // Not one removed, nor a box whose model is drawn in its place.
+            if (!object?.material.visible)
                 continue;
 
             let outline = object.userData.outline;
@@ -304,12 +420,14 @@ export function initialize(host, dotNetHelper) {
         requestRender();
     }
 
-    // Hiding an object hides its outline, a child.
+    // Hiding an object hides its outline, a child. Called by setBoxes too, it
+    // redraws the shadows of every change.
     function setVisibility(hiddenIds) {
         const hidden = new Set(hiddenIds);
         for (const [id, object] of objects)
             object.visible = !hidden.has(id);
 
+        renderer.shadowMap.needsUpdate = true;
         placeGizmo();
         requestRender();
     }
@@ -401,8 +519,8 @@ export function initialize(host, dotNetHelper) {
     observer.observe(host);
 
     controls.addEventListener('change', requestRender);
-    controls.update();
     resize();
+    frameHome();
 
     function dispose() {
         observer.disconnect();
@@ -418,13 +536,14 @@ export function initialize(host, dotNetHelper) {
             remove(id, object);
 
         gizmo.dispose();
-        grid.dispose();
+        keyLight.dispose();
+        ground.geometry.dispose();
+        ground.material.dispose();
         axes.dispose();
         edgeGeometry.dispose();
         planeGeometry.dispose();
         outlineGeometry.dispose();
         outlineMaterial.dispose();
-        environment?.dispose();
         renderer.dispose();
         canvas.remove();
         labelRenderer.domElement.remove();

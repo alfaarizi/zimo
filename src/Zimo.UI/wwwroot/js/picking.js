@@ -108,10 +108,11 @@ export function createPicker(camera, canvas) {
             if (!object.visible)
                 continue;
 
+            // On what is drawn: the box, its model or both.
             const { box, model } = object.userData;
-            const isHit = (object.isLineSegments
+            const isHit = (object.material.visible && (object.isLineSegments
                 ? isNearLineSegments(object, width / 2, height / 2)
-                : isOverGround && containsGroundPoint(box))
+                : isOverGround && containsGroundPoint(box)))
                 || (model?.visible
                     && raycaster.intersectObject(model).length > 0);
             if (isHit)

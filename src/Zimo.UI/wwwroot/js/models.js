@@ -2,6 +2,12 @@ import * as THREE from 'three';
 
 // By url, as promises.
 const assets = new Map();
+const material = new THREE.MeshStandardMaterial({
+    color: 0xdde2e8,
+    metalness: 0.05,
+    roughness: 0.72,
+    side: THREE.DoubleSide
+});
 let loader = null;
 
 // Loaded only once a model is.
@@ -26,9 +32,10 @@ async function createLoader() {
 }
 
 /**
- * The glTF model at url, turned from +Y up and +Z forward to the scene's
- * -Z up and +Y forward: a way to create copies, and their bounds' center and
- * size.
+ * The glTF model at url, drawn and turned as Starlight does its aircraft: in
+ * its matte, neutral material, which the sky lights on every side but the
+ * bottom, and from +Y up and +Z forward to the scene's -Z up and -Y forward.
+ * A way to create copies, and their bounds' center and size.
  */
 export function load(url) {
     if (assets.has(url))
@@ -38,7 +45,15 @@ export function load(url) {
     const asset = loader.then(async ({ gltf, clone }) => {
         const { scene, scenes } = await gltf.loadAsync(url);
         const model = scene ?? scenes[0];
-        model.rotation.x = -Math.PI / 2;
+        model.rotation.set(Math.PI / 2, 0, Math.PI);
+        model.traverse(node => {
+            if (!node.isMesh)
+                return;
+            if (!node.geometry.attributes.normal)
+                node.geometry.computeVertexNormals();
+            node.material = material;
+            node.castShadow = node.receiveShadow = true;
+        });
 
         const root = new THREE.Group().add(model);
         const bounds = new THREE.Box3().setFromObject(root, true);
