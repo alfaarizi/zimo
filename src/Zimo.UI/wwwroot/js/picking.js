@@ -3,12 +3,17 @@ import * as THREE from './three.js';
 // pixels squared
 const PICK_TOLERANCE_SQUARED = 25;
 
+// Every box's, wireframe or filled: the unit square's edges.
+const OUTLINE = new THREE.EdgesGeometry(new THREE.PlaneGeometry())
+    .attributes.position;
+
 export function createPicker(camera, canvas) {
     const pointer = new THREE.Vector2();
     const near = new THREE.Vector3();
     const far = new THREE.Vector3();
     const groundPoint = new THREE.Vector3();
     const raycaster = new THREE.Raycaster();
+    let isOverGround = false;
 
     const viewProjection = new THREE.Matrix4();
     const modelViewProjection = new THREE.Matrix4();
@@ -25,8 +30,9 @@ export function createPicker(camera, canvas) {
         return target.set(x, y, z, 1).applyMatrix4(modelViewProjection);
     }
 
+    // In pixels squared from the pointer, Infinity if out of view.
     // Liang-Barsky clipping to the view frustum, in homogeneous coordinates.
-    function isNearSegment(start, end, halfWidth, halfHeight) {
+    function segmentDistanceSquared(start, end, halfWidth, halfHeight) {
         let t0 = 0;
         let t1 = 1;
         for (let axis = 0; axis < 3; axis++) {
@@ -34,13 +40,13 @@ export function createPicker(camera, canvas) {
                 const d0 = start.w + sign * start.getComponent(axis);
                 const d1 = end.w + sign * end.getComponent(axis);
                 if (d0 < 0 && d1 < 0)
-                    return false;
+                    return Infinity;
                 if (d0 < 0)
                     t0 = Math.max(t0, d0 / (d0 - d1));
                 else if (d1 < 0)
                     t1 = Math.min(t1, d0 / (d0 - d1));
                 if (t0 > t1)
-                    return false;
+                    return Infinity;
             }
         }
 
@@ -53,21 +59,20 @@ export function createPicker(camera, canvas) {
         const dy = (clippedEnd.y / clippedEnd.w - pointer.y) * halfHeight - ay;
         const projection = -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1);
         const t = THREE.MathUtils.clamp(projection, 0, 1);
-        const distanceSquared = (ax + t * dx) ** 2 + (ay + t * dy) ** 2;
-        return distanceSquared <= PICK_TOLERANCE_SQUARED;
+        return (ax + t * dx) ** 2 + (ay + t * dy) ** 2;
     }
 
-    function isNearLineSegments(object, halfWidth, halfHeight) {
-        const positions = object.geometry.attributes.position;
-        modelViewProjection.multiplyMatrices(viewProjection, object.matrix);
+    function outlineDistanceSquared(matrix, halfWidth, halfHeight) {
+        modelViewProjection.multiplyMatrices(viewProjection, matrix);
 
-        for (let i = 0; i < positions.count; i += 2) {
-            toClipSpace(clipStart, positions, i);
-            toClipSpace(clipEnd, positions, i + 1);
-            if (isNearSegment(clipStart, clipEnd, halfWidth, halfHeight))
-                return true;
+        let distance = Infinity;
+        for (let i = 0; i < OUTLINE.count; i += 2) {
+            toClipSpace(clipStart, OUTLINE, i);
+            toClipSpace(clipEnd, OUTLINE, i + 1);
+            distance = Math.min(distance, segmentDistanceSquared(
+                clipStart, clipEnd, halfWidth, halfHeight));
         }
-        return false;
+        return distance;
     }
 
     function containsGroundPoint({ pose, halfLength, halfWidth }) {
@@ -77,6 +82,17 @@ export function createPicker(camera, canvas) {
                     <= halfWidth
                 && Math.abs(pose.sinTheta * dx + pose.cosTheta * dy)
                     <= halfLength;
+    }
+
+    // In pixels squared from what is drawn, its model or else its box: 0 if
+    // under the pointer.
+    function objectDistanceSquared(object, halfWidth, halfHeight) {
+        const { box, model } = object.userData;
+        if (model?.visible)
+            return raycaster.intersectObject(model).length > 0 ? 0 : Infinity;
+        if (!object.isLineSegments && isOverGround && containsGroundPoint(box))
+            return 0;
+        return outlineDistanceSquared(object.matrix, halfWidth, halfHeight);
     }
 
     return function pick(event, objects) {
@@ -100,24 +116,28 @@ export function createPicker(camera, canvas) {
         far.set(pointer.x, pointer.y, 1).unproject(camera);
 
         const t = near.z / (near.z - far.z);
-        const isOverGround = t >= 0 && t <= 1;
+        isOverGround = t >= 0 && t <= 1;
         groundPoint.lerpVectors(near, far, t);
 
+        // The nearest within the tolerance, the topmost if as near: any under
+        // the pointer first.
+        let nearest = null;
+        let nearestDistance = Infinity;
         for (let i = objects.length - 1; i >= 0; i--) {
             const object = objects[i];
             if (!object.visible)
                 continue;
 
-            // On what is drawn: the box, its model or both.
-            const { box, model } = object.userData;
-            const isHit = (object.material.visible && (object.isLineSegments
-                ? isNearLineSegments(object, width / 2, height / 2)
-                : isOverGround && containsGroundPoint(box)))
-                || (model?.visible
-                    && raycaster.intersectObject(model).length > 0);
-            if (isHit)
+            const distance
+                = objectDistanceSquared(object, width / 2, height / 2);
+            if (distance === 0)
                 return object.name;
+            if (distance <= PICK_TOLERANCE_SQUARED
+                && distance < nearestDistance) {
+                nearest = object.name;
+                nearestDistance = distance;
+            }
         }
-        return null;
+        return nearest;
     };
 }

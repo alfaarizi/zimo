@@ -148,6 +148,10 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
     }
 
     function onPointerMove(event) {
+        // Over if released unseen, as outside the window.
+        if (event.pointerId === drag?.pointerId && !(event.buttons & 1))
+            drag = null;
+
         if (!drag) {
             if (!event.buttons)
                 hover(hit(event));
