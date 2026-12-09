@@ -126,11 +126,10 @@
         if (models.Length == 0)
             return;
 
-        var (x, y) = ViewCenter();
         List<string> ids = [];
         History.Record(() =>
         {
-            foreach (var (name, url, halfLength, halfWidth) in models)
+            foreach (var (name, url, x, y, halfLength, halfWidth) in models)
                 ids.Add(Scene.Add(
                     name,
                     new Obb2d(new(x, y, 0), halfLength, halfWidth),
@@ -182,6 +181,8 @@
     private sealed record ImportedModel(
         string Name,
         Uri Url,
+        double X,
+        double Y,
         double HalfLength,
         double HalfWidth);
 }

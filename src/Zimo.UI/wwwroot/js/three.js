@@ -13,6 +13,8 @@ export { MeshoptDecoder } from
     'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/meshopt_decoder.module.js/+esm';
 export { OrbitControls } from
     'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/controls/OrbitControls.js/+esm';
+export { RoomEnvironment } from
+    'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/environments/RoomEnvironment.js/+esm';
 export * as SkeletonUtils from
     'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/utils/SkeletonUtils.js/+esm';
 export { STLLoader } from

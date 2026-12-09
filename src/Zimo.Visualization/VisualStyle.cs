@@ -2,7 +2,8 @@ namespace Zimo.Visualization;
 
 /// <summary>
 /// How a box is drawn: its color and fill, its order among the others, and
-/// the glTF or STL model, if any, drawn as large as fits in it.
+/// the glTF or STL model, if any, drawn in its place as it is, its footprint
+/// centered on the box.
 /// </summary>
 public readonly record struct VisualStyle(
     uint Color,

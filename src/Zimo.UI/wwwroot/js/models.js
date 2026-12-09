@@ -11,12 +11,17 @@ import {
 // By url, as promises.
 const assets = new Map();
 
-// Shared by every model.
+// For STL, which has no materials: matte and neutral, as Starlight draws
+// aircraft, or in the file's colors if it has any.
 export const material = new THREE.MeshStandardMaterial({
     color: 0xdde2e8,
     metalness: 0.05,
     roughness: 0.72,
     side: THREE.DoubleSide
+});
+const coloredMaterial = Object.assign(material.clone(), {
+    color: new THREE.Color(0xffffff),
+    vertexColors: true
 });
 const gltfLoader = new GLTFLoader()
     .setDRACOLoader(new DRACOLoader().setDecoderPath(DRACO_DECODER_PATH))
@@ -87,14 +92,14 @@ function parseStl(data) {
     const geometry = stlLoader.parse(data);
     // By the winding, as files' normals are often zero.
     geometry.computeVertexNormals();
-    return new THREE.Mesh(geometry, material);
+    return new THREE.Mesh(
+        geometry, geometry.hasColors ? coloredMaterial : material);
 }
 
 /**
- * The glTF or STL model at url, drawn as Starlight does its aircraft: in its
- * matte, neutral material, which the sky lights on every side but the
- * bottom, and in the scene's axes, -Z up and -Y forward. A way to create
- * copies, and their bounds' center and size.
+ * The glTF or STL model at url, in its own materials and the scene's axes,
+ * -Z up and -Y forward. A way to create copies, and their bounds' center and
+ * size.
  */
 export function load(url) {
     if (assets.has(url))
@@ -112,7 +117,6 @@ export function load(url) {
                 return;
             if (!node.geometry.attributes.normal)
                 node.geometry.computeVertexNormals();
-            node.material = material;
             node.castShadow = node.receiveShadow = true;
         });
 
@@ -136,7 +140,7 @@ export function load(url) {
 
 /**
  * Stores and loads the models chosen in input, giving each one loaded's
- * name, url and the half extents of its footprint.
+ * name, url, and the center and half extents of its footprint.
  */
 export async function importModels(input) {
     const files = [...input.files];
@@ -149,10 +153,12 @@ export async function importModels(input) {
                 console.warn(`Kept ${file.name} for this session only.`, error);
                 return URL.createObjectURL(file);
             });
-            const { size } = await load(url);
+            const { center, size } = await load(url);
             return {
                 name: file.name.replace(/\.[^.]*$/, '') || 'model',
                 url,
+                x: center.x,
+                y: center.y,
                 halfLength: size.y / 2,
                 halfWidth: size.x / 2
             };

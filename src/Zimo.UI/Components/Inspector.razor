@@ -119,7 +119,8 @@
     private static string? Format(object? value) => value switch
     {
         null => null,
-        double x => x.ToString("0.###", Invariant),
+        // 0, not -0, for what rounds to it.
+        double x => x.ToString("0.###;-0.###;0", Invariant),
         uint color => $"#{color:x6}",
         _ => Convert.ToString(value, Invariant)
     };

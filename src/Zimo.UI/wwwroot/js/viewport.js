@@ -3,7 +3,8 @@ import {
     CSS2DObject,
     CSS2DRenderer,
     LineSegments2,
-    OrbitControls
+    OrbitControls,
+    RoomEnvironment
 } from './three.js';
 import { createGizmo } from './gizmo.js';
 import { load as loadModel, material as modelMaterial } from './models.js';
@@ -108,11 +109,8 @@ function createViewport() {
     controls.screenSpacePanning = false;
     controls.zoomToCursor = true;
 
-    // As the Starlight viewer lights a hangar: a sky fill, and an oblique key
-    // showing the models' sides and casting their shadows.
-    const fill = new THREE.HemisphereLight(0xf4f7ff, 0x252932, 1.05);
-    fill.position.set(0, 0, -1);
-
+    // As the Starlight viewer lights a hangar: an oblique key showing the
+    // models' sides and casting their shadows, and a fill.
     const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
     keyLight.castShadow = true;
     Object.assign(keyLight.shadow, {
@@ -121,6 +119,16 @@ function createViewport() {
         radius: 4
     });
     keyLight.shadow.mapSize.setScalar(2048);
+
+    // The fill: a neutral room's light, as glTF viewers use, without which
+    // metals are black. Turned -Z up, as bright as Starlight's sky fill.
+    const room = new RoomEnvironment();
+    const environment = new THREE.PMREMGenerator(renderer);
+    scene.environment = environment.fromScene(room, 0.04).texture;
+    scene.environmentRotation.x = -Math.PI / 2;
+    scene.environmentIntensity = 0.15;
+    environment.dispose();
+    room.dispose();
 
     // Endless, as an editor's: as far as the camera sees, wherever it is.
     const ground = new THREE.Mesh(
@@ -159,7 +167,7 @@ function createViewport() {
         axes.add(label);
     }
 
-    scene.add(fill, keyLight, ground, axes);
+    scene.add(keyLight, ground, axes);
 
     const planeGeometry = new THREE.PlaneGeometry();
     const edgeGeometry = new THREE.EdgesGeometry(planeGeometry);
@@ -375,7 +383,7 @@ function createViewport() {
         const { userData } = object;
         if (userData.url === url) {
             if (userData.model)
-                fitModel(object);
+                placeModel(object);
             return;
         }
 
@@ -387,44 +395,42 @@ function createViewport() {
         if (!url)
             return;
 
-        userData.loading = loadModel(url).then(asset => {
+        userData.loading = loadModel(url).then(async asset => {
+            const model = asset.create();
+            // Off the main thread where it can, not stalling its first draw.
+            await renderer.compileAsync(model, camera, scene);
             // Unless removed or given another model while loading.
             if (!object.parent || userData.url !== url)
                 return;
 
             userData.asset = asset;
-            userData.model = asset.create();
-            userData.model.matrixAutoUpdate = false;
-            object.add(userData.model);
-            fitModel(object);
+            userData.model = model;
+            model.matrixAutoUpdate = false;
+            object.add(model);
+            placeModel(object);
             renderer.shadowMap.needsUpdate = true;
             // Outlined only while its box is drawn.
             setSelection(selection.selectedIds, selection.activeId);
         }, console.error);
     }
 
-    // As large as fits the box unstretched, upright on the ground, drawn just
-    // after the box. The box's scale, applied to its children, is undone.
-    function fitModel({ material, renderOrder, userData }) {
-        const { box, asset, model, label } = userData;
-        const { center, size } = asset;
-        const width = 2 * box.halfWidth;
-        const length = 2 * box.halfLength;
-        const scale = Math.min(width / size.x, length / size.y);
-        // Not when the box or the model is flat, or the model a point: then
-        // the box stands in.
-        model.visible = scale > 0 && scale < Infinity;
+    // As it is, its footprint centered on the box, drawn just after the box.
+    // The box's scale, applied to its children, is undone.
+    function placeModel({ material, renderOrder, userData }) {
+        const { box, asset: { center, size }, model, label } = userData;
+        // Not on a flat box, which flattens its children: it stands in.
+        model.visible = box.halfWidth > 0 && box.halfLength > 0;
         material.visible = !model.visible;
-        placeLabel(label, model.visible ? scale * size.z : undefined);
+        placeLabel(label, model.visible ? size.z / 2 - center.z : undefined);
         if (!model.visible)
             return;
 
-        const x = scale / width;
-        const y = scale / length;
+        const x = 1 / (2 * box.halfWidth);
+        const y = 1 / (2 * box.halfLength);
         model.matrix.set(
             x, 0, 0, -x * center.x,
             0, y, 0, -y * center.y,
-            0, 0, scale, -scale * (center.z + size.z / 2),
+            0, 0, 1, 0,
             0, 0, 0, 1);
         model.matrixWorldNeedsUpdate = true;
 
@@ -579,6 +585,7 @@ function createViewport() {
 
         gizmo.dispose();
         keyLight.dispose();
+        scene.environment.dispose();
         ground.geometry.dispose();
         ground.material.dispose();
         axes.dispose();
