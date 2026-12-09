@@ -12,11 +12,11 @@
 
 <div class="toolbar" role="toolbar" aria-label="Scene" @ref="_host">
     @Tool("Add Box", "Shift+A", new Icons.Regular.Size20.SquareAdd(), Add)
-    <label title="Import Model (Ctrl+I)">
+    <label title="Import Models (Ctrl+I)">
         <input type="file"
                accept=".glb,.stl"
                multiple
-               aria-label="Import Model"
+               aria-label="Import Models"
                aria-keyshortcuts="Control+I Meta+I"
                @ref="_fileInput"
                @onchange="Import" />
@@ -129,13 +129,55 @@
         List<string> ids = [];
         History.Record(() =>
         {
-            foreach (var (name, url, x, y, halfLength, halfWidth) in models)
+            foreach (var (name, url, x, y, halfLength, halfWidth)
+                in Arrange(models))
                 ids.Add(Scene.Add(
                     name,
                     new Obb2d(new(x, y, 0), halfLength, halfWidth),
                     Scene.DefaultStyle with { Model = url }));
         });
         await Select(ids);
+    }
+
+    // In rows along +X, as many as the square root of their count rounded up,
+    // each column as wide and each row as long as its largest, 1 m apart,
+    // centered where their files place them, so one alone stays put.
+    private static IEnumerable<ImportedModel> Arrange(ImportedModel[] models)
+    {
+        var rows = (int)Math.Ceiling(Math.Sqrt(models.Length));
+        var columns = (models.Length + rows - 1) / rows;
+        var widths = new double[columns];
+        var lengths = new double[rows];
+        for (var i = 0; i < models.Length; i++)
+        {
+            var (row, column) = Math.DivRem(i, columns);
+            widths[column] = Math.Max(widths[column], 2 * models[i].HalfWidth);
+            lengths[row] = Math.Max(lengths[row], 2 * models[i].HalfLength);
+        }
+
+        var xs = Center(widths);
+        var ys = Center(lengths);
+        var x = models.Average(model => model.X);
+        var y = models.Average(model => model.Y);
+        return models.Select((model, i) => model with
+        {
+            X = x + xs[i % columns],
+            Y = y + ys[i / columns]
+        });
+    }
+
+    // The centers of spans laid end to end, 1 m apart, around 0.
+    private static double[] Center(double[] spans)
+    {
+        const double gap = 1;
+        var start = -(spans.Sum() + gap * (spans.Length - 1)) / 2;
+        var centers = new double[spans.Length];
+        for (var i = 0; i < spans.Length; i++)
+        {
+            centers[i] = start + spans[i] / 2;
+            start += spans[i] + gap;
+        }
+        return centers;
     }
 
     private Task Duplicate()
