@@ -12,11 +12,11 @@
 
 <div class="toolbar" role="toolbar" aria-label="Scene" @ref="_host">
     @Tool("Add Box", "Shift+A", new Icons.Regular.Size20.SquareAdd(), Add)
-    <label title="Import GLB (Ctrl+I)">
+    <label title="Import Model (Ctrl+I)">
         <input type="file"
-               accept=".glb"
+               accept=".glb,.stl"
                multiple
-               aria-label="Import GLB"
+               aria-label="Import Model"
                aria-keyshortcuts="Control+I Meta+I"
                @ref="_fileInput"
                @onchange="Import" />

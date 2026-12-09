@@ -15,6 +15,8 @@ export { OrbitControls } from
     'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/controls/OrbitControls.js/+esm';
 export * as SkeletonUtils from
     'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/utils/SkeletonUtils.js/+esm';
+export { STLLoader } from
+    'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/loaders/STLLoader.js/+esm';
 
 // The Draco decoder's, fetched only for models compressed with it.
 export const DRACO_DECODER_PATH =

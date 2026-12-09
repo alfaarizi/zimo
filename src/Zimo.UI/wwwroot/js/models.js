@@ -4,7 +4,8 @@ import {
     DRACOLoader,
     GLTFLoader,
     MeshoptDecoder,
-    SkeletonUtils
+    SkeletonUtils,
+    STLLoader
 } from './three.js';
 
 // By url, as promises.
@@ -17,9 +18,11 @@ export const material = new THREE.MeshStandardMaterial({
     roughness: 0.72,
     side: THREE.DoubleSide
 });
-const loader = new GLTFLoader()
+const gltfLoader = new GLTFLoader()
     .setDRACOLoader(new DRACOLoader().setDecoderPath(DRACO_DECODER_PATH))
     .setMeshoptDecoder(MeshoptDecoder);
+const stlLoader = new STLLoader();
+const fileLoader = new THREE.FileLoader().setResponseType('arraybuffer');
 
 // Imported models are kept by the browser for reloads, at urls naming their
 // content by its SHA-256 digest, as RFC 6920 does.
@@ -65,22 +68,45 @@ async function read(url) {
     return file.arrayBuffer();
 }
 
+// By how binary or JSON glTF begins, as STL has no signature.
+function isGltf(data) {
+    return /^\s*(glTF|\{)/.test(new TextDecoder().decode(data.slice(0, 16)));
+}
+
+// From +Y up and +Z forward.
+async function parseGltf(data, url) {
+    const { scene, scenes } = await gltfLoader.parseAsync(
+        data, THREE.LoaderUtils.extractUrlBase(url));
+    const model = scene ?? scenes[0];
+    model.rotation.set(Math.PI / 2, 0, Math.PI);
+    return model;
+}
+
+// In the scene's units and axes, as STL has none of its own.
+function parseStl(data) {
+    const geometry = stlLoader.parse(data);
+    // By the winding, as files' normals are often zero.
+    geometry.computeVertexNormals();
+    return new THREE.Mesh(geometry, material);
+}
+
 /**
- * The glTF model at url, drawn and turned as Starlight does its aircraft: in
- * its matte, neutral material, which the sky lights on every side but the
- * bottom, and from +Y up and +Z forward to the scene's -Z up and -Y forward.
- * A way to create copies, and their bounds' center and size.
+ * The glTF or STL model at url, drawn as Starlight does its aircraft: in its
+ * matte, neutral material, which the sky lights on every side but the
+ * bottom, and in the scene's axes, -Z up and -Y forward. A way to create
+ * copies, and their bounds' center and size.
  */
 export function load(url) {
     if (assets.has(url))
         return assets.get(url);
 
     const asset = (async () => {
-        const { scene, scenes } = url.startsWith(STORED_URL_PREFIX)
-            ? await loader.parseAsync(await read(url), '')
-            : await loader.loadAsync(url);
-        const model = scene ?? scenes[0];
-        model.rotation.set(Math.PI / 2, 0, Math.PI);
+        const data = url.startsWith(STORED_URL_PREFIX)
+            ? await read(url)
+            : await fileLoader.loadAsync(url);
+        const model = isGltf(data)
+            ? await parseGltf(data, url)
+            : parseStl(data);
         model.traverse(node => {
             if (!node.isMesh)
                 return;
@@ -109,7 +135,7 @@ export function load(url) {
 }
 
 /**
- * Stores and loads the .glb files chosen in input, giving each one loaded's
+ * Stores and loads the models chosen in input, giving each one loaded's
  * name, url and the half extents of its footprint.
  */
 export async function importModels(input) {
@@ -125,7 +151,7 @@ export async function importModels(input) {
             });
             const { size } = await load(url);
             return {
-                name: file.name.replace(/\.glb$/i, '') || 'model',
+                name: file.name.replace(/\.[^.]*$/, '') || 'model',
                 url,
                 halfLength: size.y / 2,
                 halfWidth: size.x / 2
