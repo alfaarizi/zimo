@@ -28,6 +28,16 @@ html body {
   background-color: #15181e;
 }
 
+/* A stacking context, so Element Capture can record it. */
+#layout {
+  isolation: isolate;
+}
+
+/* By its cap height, so it centers in any font, as the splash's. */
+.fluent-layout-item[area="header"] fluent-text {
+  text-box: trim-both cap alphabetic;
+}
+
 .fluent-layout-item[area="footer"] {
   align-items: center;
   padding: 10px 10px;
@@ -113,12 +123,14 @@ body:has(.viewport[data-drawn]) #splash {
 
 .splash-header {
   grid-column: 1 / -1;
-  padding: 6px 16px;
+  align-content: center;
+  padding: 0 16px;
   background-color: #15181e;
   color: #fff;
   font-size: 24px;
   font-weight: 700;
   line-height: 32px;
+  text-box: trim-both cap alphabetic;
 }
 
 .splash-tree {

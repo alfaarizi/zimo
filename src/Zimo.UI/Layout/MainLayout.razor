@@ -1,6 +1,7 @@
 ﻿@inherits LayoutComponentBase
+@using Zimo.UI.Components
 
-<FluentLayout>
+<FluentLayout Id="layout">
     <FluentLayoutItem Area="LayoutArea.Header">
         <FluentLayoutHamburger />
         <FluentText Weight="TextWeight.Bold" Size="TextSize.Size600">Zimo.UI</FluentText>
@@ -18,3 +19,5 @@
         </ErrorBoundary>
     </FluentLayoutItem>
 </FluentLayout>
+@* Outside the layout, so recording it leaves these controls out. *@
+<Recorder Region="layout" />

@@ -1,0 +1,118 @@
+@using System.Diagnostics
+@inject IJSRuntime JS
+@implements IDisposable
+
+@if (_recorder is not null)
+{
+    var (label, icon) = _state switch
+    {
+        State.Recording => ("Stop", (Icon)new Icons.Regular.Size20.RecordStop()),
+        State.Stopped => ("Download", new Icons.Regular.Size20.ArrowDownload()),
+        _ => ("Record", new Icons.Regular.Size20.Record())
+    };
+    <div class="recorder @(_state is State.Recording ? "recording" : null)"
+         role="group"
+         aria-label="Recording">
+        @if (_state >= State.Recording)
+        {
+            <span class="time" role="timer">@Time</span>
+        }
+        <button type="button" title="@label" @ref="_button" @onclick="Act">
+            <FluentIcon Value="@icon" />
+        </button>
+        @if (_state is State.Stopped)
+        {
+            <button type="button" title="Delete" @onclick="Delete">
+                <FluentIcon Value="@(new Icons.Regular.Size20.Delete())" />
+            </button>
+        }
+    </div>
+}
+
+@code {
+    private enum State { Idle, Starting, Recording, Stopped }
+
+    /// <summary>The id of the element to record, without these controls.</summary>
+    [Parameter, EditorRequired]
+    public string Region { get; set; } = null!;
+
+    private readonly Stopwatch _clock = new();
+    private IJSInProcessObjectReference? _recorder;
+    private ElementReference _button;
+    private State _state;
+    private bool _disposed;
+
+    // As m:ss, or h:mm:ss from an hour.
+    private string Time => _clock.Elapsed.ToString(
+        _clock.Elapsed.TotalHours < 1 ? @"m\:ss" : @"h\:mm\:ss");
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        var recorder = await JS.InvokeAsync<IJSInProcessObjectReference>(
+            "import", "./js/recorder.js");
+        if (_disposed || !recorder.Invoke<bool>("supported"))
+        {
+            recorder.Dispose();
+            return;
+        }
+
+        _recorder = recorder;
+        StateHasChanged();
+    }
+
+    private async Task Act()
+    {
+        switch (_state)
+        {
+            case State.Idle:
+                await Record();
+                break;
+            case State.Recording:
+                _recorder!.InvokeVoid("stop");
+                break;
+            case State.Stopped:
+                _recorder!.InvokeVoid("download");
+                break;
+        }
+    }
+
+    private async Task Record()
+    {
+        _state = State.Starting;
+        if (!await _recorder!.InvokeAsync<bool>("start", Region))
+        {
+            _state = State.Idle;
+            return;
+        }
+
+        _state = State.Recording;
+        _clock.Restart();
+        StateHasChanged();
+        // The time each second, until stopped here or from the browser.
+        var stopped = _recorder!.InvokeVoidAsync("stopped").AsTask();
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        while (await Task.WhenAny(
+            stopped, timer.WaitForNextTickAsync().AsTask()) != stopped)
+            StateHasChanged();
+        _clock.Stop();
+        _state = State.Stopped;
+    }
+
+    private async Task Delete()
+    {
+        await _recorder!.InvokeVoidAsync("discard");
+        _state = State.Idle;
+        // As the focused button is gone.
+        await _button.FocusAsync();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _recorder?.InvokeVoid("discard");
+        _recorder?.Dispose();
+    }
+}

@@ -1,0 +1,44 @@
+/* Over the header's end. */
+.recorder {
+    position: fixed;
+    top: 0;
+    inset-inline-end: 16px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 44px;
+    color: #fff;
+}
+
+button {
+    display: flex;
+    padding: 4px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+}
+
+button:hover {
+    background-color: rgb(255 255 255 / 0.1);
+}
+
+button:focus-visible {
+    outline: 2px solid #70bafa;
+}
+
+/* In digits of one width, so it doesn't shift as it counts, and cap height to
+   baseline, so it centers on the icons in any font. */
+.time {
+    padding-inline: 4px;
+    font-variant-numeric: tabular-nums;
+    text-box: trim-both cap alphabetic;
+}
+
+.recording::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: #e81123;
+}
