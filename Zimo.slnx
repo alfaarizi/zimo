@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Zimo.Assets/Zimo.Assets.csproj" />
     <Project Path="src/Zimo.Core/Zimo.Core.csproj" />
     <Project Path="src/Zimo.UI/Zimo.UI.csproj" />
     <Project Path="src/Zimo.Visualization/Zimo.Visualization.csproj" />
