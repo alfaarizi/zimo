@@ -15,7 +15,12 @@ public readonly record struct Circle2d(Point2d Center, double Radius)
     /// Determines whether the circle and <paramref name="other"/> overlap.
     /// </summary>
     public bool Intersects(Circle2d other)
-        => Distance(Center, other.Center) <= Radius + other.Radius;
+    {
+        var deltaX = other.Center.X - Center.X;
+        var deltaY = other.Center.Y - Center.Y;
+        var radiusSum = Radius + other.Radius;
+        return deltaX * deltaX + deltaY * deltaY <= radiusSum * radiusSum;
+    }
 
     /// <summary>Computes the minimum enclosing circle of a set of points.</summary>
     /// <exception cref="ArgumentOutOfRangeException">
@@ -170,5 +175,9 @@ public readonly record struct Circle2d(Point2d Center, double Radius)
         => a.X * b.X + a.Y * b.Y;
 
     private static double Distance(Point2d a, Point2d b)
-        => double.Hypot(a.X - b.X, a.Y - b.Y);
+    {
+        var deltaX = b.X - a.X;
+        var deltaY = b.Y - a.Y;
+        return Math.Sqrt(deltaX * deltaX + deltaY * deltaY);
+    }
 }
