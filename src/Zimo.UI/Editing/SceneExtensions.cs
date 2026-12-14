@@ -7,6 +7,58 @@ namespace Zimo.UI.Editing;
 
 internal static class SceneExtensions
 {
+    // Green, the usual collider color in Unreal and Isaac Sim.
+    private const uint ColliderColor = 0x5cc98a;
+
+    private const string PrismsPath = "collider/prisms";
+
+    // A collider groups the prisms that collide and the circles that collision
+    // checks test first.
+    private static readonly (string Path, ModelDisplay Display)[] ColliderParts =
+    [
+        (PrismsPath, ModelDisplay.Prisms),
+        ("collider/bounding_circles", ModelDisplay.BoundingCircles),
+        ("collider/covering_circles", ModelDisplay.CoveringCircles),
+        ("collider/inscribed_circles", ModelDisplay.InscribedCircles)
+    ];
+
+    /// <summary>
+    /// Determines whether any object of <paramref name="ids"/> can take a
+    /// collider.
+    /// </summary>
+    public static bool CanAddCollider(this Scene scene, IEnumerable<string> ids)
+        => ids.Any(id => CanAddCollider(scene, scene[id]));
+
+    /// <summary>
+    /// Adds a collider to each object of <paramref name="ids"/> drawn as a mesh
+    /// and without one, and returns the ids of the colliders' prisms.
+    /// </summary>
+    /// <remarks>
+    /// Each part of a collider is a child of its object, so the collider moves,
+    /// hides, copies and deletes with it.
+    /// </remarks>
+    public static string[] AddColliders(this Scene scene, IEnumerable<string> ids)
+    {
+        BoxPrimitive[] boxes =
+        [
+            .. ids.Select(id => scene[id]).Where(box => CanAddCollider(scene, box))
+        ];
+        scene.SetBoxes(
+        [
+            .. boxes.SelectMany(box => ColliderParts.Select(part => box with
+            {
+                Id = $"{box.Id}/{part.Path}",
+                Style = box.Style with
+                {
+                    Color = ColliderColor,
+                    FillMode = FillMode.Wireframe,
+                    Display = part.Display
+                }
+            }))
+        ]);
+        return [.. boxes.Select(box => $"{box.Id}/{PrismsPath}")];
+    }
+
     /// <summary>
     /// Replaces each object of <paramref name="ids"/> with
     /// <paramref name="edit"/> of it, and changes each descendant as its
@@ -89,6 +141,10 @@ internal static class SceneExtensions
     public static void Delete(this Scene scene, IReadOnlySet<string> ids)
         => scene.ReplaceBoxes([.. scene.Boxes.Where(
             box => !ScenePath.GetAncestorsAndSelf(box.Id).Any(ids.Contains))]);
+
+    private static bool CanAddCollider(Scene scene, BoxPrimitive box)
+        => box.Style is { Model: not null, Display: ModelDisplay.Mesh }
+            && !scene.Contains($"{box.Id}/{PrismsPath}");
 
     // The ids at or above an object's.
     private static HashSet<string> GetUsedIds(Scene scene)

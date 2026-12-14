@@ -62,16 +62,32 @@ export function createPicker(camera, canvas) {
         return (ax + t * dx) ** 2 + (ay + t * dy) ** 2;
     }
 
-    function outlineDistanceSquared(matrix, halfWidth, halfHeight) {
+    // Of the segments, pairs of positions, placed by matrix.
+    function segmentsDistanceSquared(positions, matrix, halfWidth, halfHeight) {
         modelViewProjection.multiplyMatrices(viewProjection, matrix);
 
         let distance = Infinity;
-        for (let i = 0; i < OUTLINE.count; i += 2) {
-            toClipSpace(clipStart, OUTLINE, i);
-            toClipSpace(clipEnd, OUTLINE, i + 1);
+        for (let i = 0; i < positions.count; i += 2) {
+            toClipSpace(clipStart, positions, i);
+            toClipSpace(clipEnd, positions, i + 1);
             distance = Math.min(distance, segmentDistanceSquared(
                 clipStart, clipEnd, halfWidth, halfHeight));
         }
+        return distance;
+    }
+
+    // Of a collider part's lines only, so a click on the mesh selects the mesh.
+    function linesDistanceSquared(part, halfWidth, halfHeight) {
+        let distance = Infinity;
+        part.traverse(({ isLineSegments, geometry, matrixWorld }) => {
+            if (isLineSegments) {
+                distance = Math.min(distance, segmentsDistanceSquared(
+                    geometry.attributes.position,
+                    matrixWorld,
+                    halfWidth,
+                    halfHeight));
+            }
+        });
         return distance;
     }
 
@@ -84,15 +100,18 @@ export function createPicker(camera, canvas) {
                     <= halfLength;
     }
 
-    // In pixels squared from what is drawn, its model or else its box: 0 if
-    // under the pointer.
+    // In pixels squared from what is drawn, its mesh, its collider part or else
+    // its box. 0 if under the pointer.
     function objectDistanceSquared(object, halfWidth, halfHeight) {
-        const { box, model } = object.userData;
+        const { box, model, isCollider } = object.userData;
+        if (model?.visible && isCollider)
+            return linesDistanceSquared(model, halfWidth, halfHeight);
         if (model?.visible)
             return raycaster.intersectObject(model).length > 0 ? 0 : Infinity;
         if (!object.isLineSegments && isOverGround && containsGroundPoint(box))
             return 0;
-        return outlineDistanceSquared(object.matrix, halfWidth, halfHeight);
+        return segmentsDistanceSquared(
+            OUTLINE, object.matrix, halfWidth, halfHeight);
     }
 
     return function pick(event, objects) {

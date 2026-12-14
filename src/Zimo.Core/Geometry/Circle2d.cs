@@ -11,6 +11,12 @@ public readonly record struct Circle2d(Point2d Center, double Radius)
     public bool Contains(Point2d point)
         => Distance(Center, point) <= Radius;
 
+    /// <summary>
+    /// Determines whether the circle and <paramref name="other"/> overlap.
+    /// </summary>
+    public bool Intersects(Circle2d other)
+        => Distance(Center, other.Center) <= Radius + other.Radius;
+
     /// <summary>Computes the minimum enclosing circle of a set of points.</summary>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="points"/> is empty.

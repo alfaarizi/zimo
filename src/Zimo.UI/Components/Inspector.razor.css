@@ -101,3 +101,20 @@ input[type="color"] {
 .mixed {
     opacity: 0.5;
 }
+
+.action {
+    inline-size: 100%;
+    margin-block-start: 10px;
+    padding-block: 3px;
+    padding-inline: 8px;
+    border: 1px solid #46505c;
+    border-radius: 3px;
+    background-color: #2b323c;
+    color: #f2f4f7;
+    font: inherit;
+    cursor: pointer;
+}
+
+.action:hover {
+    background-color: #343c47;
+}

@@ -1,5 +1,9 @@
+@using System.Collections.Immutable
+@using System.Runtime.InteropServices
 @using System.Text.Json
+@using Zimo.Assets
 @using Zimo.Core.Numerics
+@using Zimo.UI.Collisions
 @using Zimo.UI.Editing
 @using Zimo.UI.Selection
 @using Zimo.UI.Visibility
@@ -34,10 +38,13 @@
     private ElementReference _host;
     private IJSInProcessObjectReference? _viewport;
     private DotNetObjectReference<Viewport>? _dotNetHelper;
+    private readonly CollisionModel _collisions = new();
 
     private (Scene? Scene, long Version) _lastSyncedScene;
     private (SelectionModel? Selection, long Version) _lastSyncedSelection;
     private (VisibilityModel? Visibility, long Version) _lastSyncedVisibility;
+    private (Scene? Scene, long Version, long CollisionsVersion) _lastCheckedScene;
+    private string? _lastSyncedCollisions;
     private bool _disposed;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -74,9 +81,21 @@
                 _viewport.InvokeVoid("setVisibility", HiddenIds());
         }
 
+        // Which collider prisms hit others, sent only when that changes.
+        if (_lastCheckedScene != (Scene, Scene.Version, _collisions.Version))
+        {
+            var collisions = JsonSerializer.Serialize(
+                _collisions.FindCollisions(Scene),
+                AppJsonContext.Default.DictionaryStringInt32Array);
+            if (collisions != _lastSyncedCollisions)
+                _viewport.InvokeVoid("setCollisions", collisions);
+            _lastSyncedCollisions = collisions;
+        }
+
         _lastSyncedScene = (Scene, Scene.Version);
         _lastSyncedSelection = (Selection, Selection.Version);
         _lastSyncedVisibility = (Visibility, Visibility.Version);
+        _lastCheckedScene = (Scene, Scene.Version, _collisions.Version);
 
         if (firstRender)
             _viewport.InvokeVoid("drawWhenLoaded");
@@ -132,6 +151,35 @@
 
         StateHasChanged();
         return SceneChanged.InvokeAsync();
+    }
+
+    /// <summary>
+    /// Sets the collider of the model at <paramref name="url"/> from the prisms
+    /// that its mesh decomposed into off the UI thread, and returns the prisms
+    /// with their circles as JSON.
+    /// </summary>
+    /// <remarks>
+    /// The <paramref name="packedPrisms"/> are as <see cref="PackedPrisms"/>
+    /// packs them. The model point at <paramref name="centerX"/> and
+    /// <paramref name="centerY"/> is drawn at its box's center.
+    /// </remarks>
+    [JSInvokable]
+    public string SetModelCollider(
+        string url,
+        byte[] packedPrisms,
+        double centerX,
+        double centerY)
+    {
+        ImmutableArray<PrismCollider> prisms =
+        [
+            .. PackedPrisms
+                .Unpack(MemoryMarshal.Cast<byte, double>(packedPrisms))
+                .Select(prism => new PrismCollider(prism))
+        ];
+        _collisions.SetCollider(url, prisms, new(centerX, centerY));
+        StateHasChanged();
+        return JsonSerializer.Serialize(
+            prisms, AppJsonContext.Default.ImmutableArrayPrismCollider);
     }
 
     private Task Commit(bool changed)

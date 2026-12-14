@@ -9,6 +9,10 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- No local time is shown: no time zone data to load. -->
     <InvariantTimezone>true</InvariantTimezone>
+    <!-- Compiled to WebAssembly on publish, so .NET code runs near native speed. -->
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <!-- For [JSExport], which the collider worker calls. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- The files and hashes the service worker caches. -->
     <ServiceWorkerAssetsManifest>service-worker-assets.js</ServiceWorkerAssetsManifest>
   </PropertyGroup>
@@ -34,6 +38,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Zimo.Assets\Zimo.Assets.csproj" />
     <ProjectReference Include="..\Zimo.Core\Zimo.Core.csproj" />
     <ProjectReference Include="..\Zimo.Visualization\Zimo.Visualization.csproj" />
   </ItemGroup>

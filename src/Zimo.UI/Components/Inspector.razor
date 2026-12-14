@@ -17,6 +17,12 @@
             @(ids.Count == 1 ? ids.First() : $"{ids.Count} objects")
         </div>
         @Fields(Field.Primitive, [.. ids.Select(id => (object)Scene[id])])
+        @if (Scene.CanAddCollider(ids))
+        {
+            <button type="button" class="action" @onclick="AddColliders">
+                Add Collider
+            </button>
+        }
     </section>
 }
 
@@ -54,10 +60,11 @@
 
     private int _commits;
 
-    // The owners' fields, those of each record in a fieldset.
+    // The fields that all the owners have, those of each record in a fieldset.
     private RenderFragment Fields(Field owner, IReadOnlyList<object> owners)
         => @<text>
-            @foreach (var field in owner.Fields)
+            @foreach (var field in owner.Fields.Where(
+                field => owners.All(value => Has(value, field))))
             {
                 var values = owners.Select(field.Get);
                 if (field.Fields.Count > 0)
@@ -125,10 +132,32 @@
         _ => Convert.ToString(value, Invariant)
     };
 
+    // Whether an owner has a field. A model draws in place of its box, so
+    // without the box's fill, and a mesh in its own colors. What a model draws
+    // is set by Add Collider.
+    private static bool Has(object owner, Field field)
+        => owner is not VisualStyle style || field.Name switch
+        {
+            nameof(VisualStyle.Color)
+                => style is not { Model: not null, Display: ModelDisplay.Mesh },
+            nameof(VisualStyle.FillMode) => style.Model is null,
+            nameof(VisualStyle.Display) => false,
+            _ => true
+        };
+
     private static object? Parse(Type type, string text)
         => type.IsEnum
             ? Enum.TryParse(type, text, out var value) ? value : null
             : Parsers[type](text);
+
+    // Selects the new colliders' prisms, the first active.
+    private Task AddColliders()
+    {
+        string[] ids = [];
+        History.Record(() => ids = Scene.AddColliders(Selection.SelectedIds));
+        Selection.Select(ids, SelectionOperation.Replace, ids[0]);
+        return SceneChanged.InvokeAsync();
+    }
 
     private Task Edit(Field field, ChangeEventArgs e)
     {

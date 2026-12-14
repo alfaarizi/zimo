@@ -56,6 +56,55 @@ public sealed record PrismCollider
         InscribedCircle = Circle2d.CreateMaxInscribed(prism.Footprint);
     }
 
+    /// <summary>
+    /// Determines whether the prism placed by <paramref name="pose"/>, and the
+    /// <paramref name="other"/> placed by <paramref name="otherPose"/>, overlap
+    /// </summary>
+    /// <remarks>
+    /// Tests for collision in order of increasing cost.
+    /// Rejects disjoint heights, bounding circles, or covering circles.
+    /// Accepts overlapping inscribed circles.
+    /// Otherwise, applies Separating Axis Theorem to the footprints.
+    /// </remarks>
+    public bool Intersects(Pose2d pose, PrismCollider other, Pose2d otherPose)
+    {
+        if (Prism.TopHeight < other.Prism.BottomHeight
+            || other.Prism.TopHeight < Prism.BottomHeight)
+            return false;
+
+        // The other's shapes in this prism's frame.
+        Point2d ToLocal(Point2d point)
+            => pose.TransformPointInverse(otherPose.TransformPoint(point));
+        Circle2d ToLocalCircle(Circle2d circle)
+            => circle with { Center = ToLocal(circle.Center) };
+        bool CoveringCirclesIntersect()
+        {
+            foreach (var otherCircle in other.CoveringCircles)
+            {
+                var localCircle = ToLocalCircle(otherCircle);
+                foreach (var circle in CoveringCircles)
+                    if (circle.Intersects(localCircle))
+                        return true;
+            }
+            return false;
+        }
+
+        if (!BoundingCircle.Intersects(ToLocalCircle(other.BoundingCircle))
+            || !CoveringCirclesIntersect())
+            return false;
+        if (InscribedCircle.Intersects(ToLocalCircle(other.InscribedCircle)))
+            return true;
+
+        var otherVertices = other.Prism.Footprint.Vertices;
+        Span<Point2d> otherLocalVertices
+            = stackalloc Point2d[otherVertices.Length];
+        for (var vertexIndex = 0; vertexIndex < otherVertices.Length; vertexIndex++)
+            otherLocalVertices[vertexIndex] = ToLocal(otherVertices[vertexIndex]);
+        var vertices = Prism.Footprint.Vertices.AsSpan();
+        return !HasSeparatingEdge(vertices, otherLocalVertices)
+            && !HasSeparatingEdge(otherLocalVertices, vertices);
+    }
+
     // Splits the footprint into slabs along the long side of its minimum-area
     // bounding rectangle, and covers each slab by its minimum enclosing circle.
     private static ImmutableArray<Circle2d> CreateCoveringCircles(
@@ -84,8 +133,8 @@ public sealed record PrismCollider
             }
         }
 
-        // The slabs run along the long side, so a rectangle axis along the short
-        // side turns 90 degrees.
+        // The slabs run along the long side.
+        // A rectangle axis along the short side turns 90 degrees.
         var rectangleExtent = ComputeExtent(vertices, rectangleAxis);
         if (rectangleExtent.MaxAlong - rectangleExtent.MinAlong
             < rectangleExtent.MaxAcross - rectangleExtent.MinAcross)
@@ -124,6 +173,26 @@ public sealed record PrismCollider
         return coveringCircles.MoveToImmutable();
     }
 
+    // Tests whether any polygon edge has all other vertices strictly outside.
+    // Both polygons are convex and counterclockwise.
+    private static bool HasSeparatingEdge(
+        ReadOnlySpan<Point2d> polygon,
+        ReadOnlySpan<Point2d> other)
+    {
+        for (var edgeIndex = 0; edgeIndex < polygon.Length; edgeIndex++)
+        {
+            var edgeStart = polygon[edgeIndex];
+            var edgeEnd = polygon[(edgeIndex + 1) % polygon.Length];
+            var isSeparating = true;
+            foreach (var point in other)
+                isSeparating &= (edgeEnd.X - edgeStart.X) * (point.Y - edgeStart.Y)
+                    - (edgeEnd.Y - edgeStart.Y) * (point.X - edgeStart.X) < 0;
+            if (isSeparating)
+                return true;
+        }
+        return false;
+    }
+
     // Extent along the axis and along its left normal.
     private static (double MinAlong, double MaxAlong, double MinAcross,
         double MaxAcross) ComputeExtent(ReadOnlySpan<Point2d> points, Point2d axis)
@@ -142,7 +211,8 @@ public sealed record PrismCollider
         return (minAlong, maxAlong, minAcross, maxAcross);
     }
 
-    // Sutherland-Hodgman clip to the half-plane dot(normal, p) <= offset.
+    // Clips the polygon (Sutherland-Hodgman clip) to the half-plane 
+    // dot(normal, p) <= offset.
     private static Point2d[] ClipToHalfPlane(
         ReadOnlySpan<Point2d> polygon,
         Point2d normal,

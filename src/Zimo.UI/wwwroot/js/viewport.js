@@ -6,6 +6,12 @@ import {
     OrbitControls,
     RoomEnvironment
 } from './three.js';
+import {
+    colorColliderPart,
+    createColliderPart,
+    decomposeMesh,
+    disposeColliderPart
+} from './colliders.js';
 import { createGizmo } from './gizmo.js';
 import { load as loadModel, material as modelMaterial } from './models.js';
 import { createPicker } from './picking.js';
@@ -41,8 +47,11 @@ const GROUND_FRAGMENT = `
         axisColor, max(axes.x, axes.y)), 1.0);`;
 
 // At a box's corner, apart from the labels of concentric objects, or over
-// the top of a model drawn in its place, as Starlight labels aircraft.
-function placeLabel(label, modelHeight) {
+// the top of a model drawn in its place, as Starlight labels aircraft. The
+// parts of a collider go unlabeled. Based on Unreal and Unity, which draw
+// collision shapes without names.
+function placeLabel(label, modelHeight, isCollider = false) {
+    label.visible = modelHeight === undefined || !isCollider;
     if (modelHeight === undefined) {
         label.position.set(0.5, -0.5, 0);
         label.center.set(0, 1);
@@ -188,6 +197,11 @@ function createViewport() {
     });
 
     const objects = new Map();
+    // By model url, its collider's prisms, parsed from .NET's JSON, as
+    // promises.
+    const colliders = new Map();
+    // By the id of each object that draws prisms, those colliding, by index.
+    let collisions = {};
     const drawOrder = [];
     const selectionOutlines = [];
     const pick = createPicker(camera, canvas);
@@ -280,9 +294,9 @@ function createViewport() {
     function fitShadow() {
         scene.updateMatrixWorld();
         casters.makeEmpty();
-        for (const { visible, userData: { model } } of objects.values()) {
-            if (visible && model?.visible)
-                casters.expandByObject(model);
+        for (const { visible, userData } of objects.values()) {
+            if (visible && userData.model?.visible && !userData.isCollider)
+                casters.expandByObject(userData.model);
         }
         if (casters.isEmpty())
             return;
@@ -303,7 +317,23 @@ function createViewport() {
         view.updateProjectionMatrix();
     }
 
+    // A collider part owns its geometry and materials, and a mesh shares its
+    // asset's.
+    function disposeModel(model) {
+        if (model.userData.materials)
+            disposeColliderPart(model);
+    }
+
+    function removeModel({ userData }) {
+        if (!userData.model)
+            return;
+        userData.model.removeFromParent();
+        disposeModel(userData.model);
+        userData.model = null;
+    }
+
     function remove(id, object) {
+        removeModel(object);
         scene.remove(object);
         // Removing its label removes the label's element.
         object.clear();
@@ -364,7 +394,7 @@ function createViewport() {
             object.renderOrder = drawOrder.length;
             object.userData.box = box;
             object.userData.revision = revision;
-            setModel(object, style.model);
+            setModel(object, style.model, style.display);
             drawOrder.push(object);
         }
 
@@ -377,31 +407,58 @@ function createViewport() {
         setVisibility(hiddenIds);
     }
 
-    // Draws the model at url, if any, in place of the object's box, which
-    // stands in while it loads or if it fails to.
-    function setModel(object, url) {
+    // The collider of the model at url, decomposed off the UI thread once and
+    // kept by .NET for collision checks.
+    function loadCollider(url, asset) {
+        if (colliders.has(url))
+            return colliders.get(url);
+
+        const { x, y } = asset.center;
+        const { positions, indices } = asset.extractMesh();
+        const loading = decomposeMesh(positions, indices)
+            .then(prisms => dotNetHelper.invokeMethodAsync(
+                'SetModelCollider', url, new Uint8Array(prisms.buffer), x, y))
+            .then(JSON.parse);
+        // So that it computes again when next asked.
+        loading.catch(() => colliders.delete(url));
+        colliders.set(url, loading);
+        return loading;
+    }
+
+    // Draws the model at url, if any, as its mesh or a part of its collider, in
+    // place of the object's box, which stands in while it loads or if it fails
+    // to.
+    function setModel(object, url, display) {
         const { userData } = object;
-        if (userData.url === url) {
+        if (userData.url === url && userData.display === display) {
             if (userData.model)
                 placeModel(object);
             return;
         }
 
+        const isCollider = display !== 'Mesh';
         userData.url = url;
-        userData.model?.removeFromParent();
-        userData.model = null;
+        userData.display = display;
+        userData.isCollider = isCollider;
+        removeModel(object);
         object.material.visible = true;
         placeLabel(userData.label);
         if (!url)
             return;
 
         userData.loading = loadModel(url).then(async asset => {
-            const model = asset.create();
+            const model = isCollider
+                ? createColliderPart(await loadCollider(url, asset), display)
+                : asset.create();
             // Off the main thread where it can, not stalling its first draw.
             await renderer.compileAsync(model, camera, scene);
             // Unless removed or given another model while loading.
-            if (!object.parent || userData.url !== url)
+            if (!object.parent
+                || userData.url !== url
+                || userData.display !== display) {
+                disposeModel(model);
                 return;
+            }
 
             userData.asset = asset;
             userData.model = model;
@@ -416,14 +473,20 @@ function createViewport() {
 
     // As it is, its footprint centered on the box, drawn just after the box.
     // The box's scale, applied to its children, is undone.
-    function placeModel({ material, renderOrder, userData }) {
-        const { box, asset: { center, size }, model, label } = userData;
+    function placeModel({ name, material, renderOrder, userData }) {
+        const { box, asset: { center, size }, model, label, isCollider } = userData;
         // Not on a flat box, which flattens its children: it stands in.
         model.visible = box.halfWidth > 0 && box.halfLength > 0;
         material.visible = !model.visible;
-        placeLabel(label, model.visible ? size.z / 2 - center.z : undefined);
+        placeLabel(
+            label,
+            model.visible ? size.z / 2 - center.z : undefined,
+            isCollider);
         if (!model.visible)
             return;
+
+        if (isCollider)
+            colorColliderPart(model, material.color, collisions[name]);
 
         const x = 1 / (2 * box.halfWidth);
         const y = 1 / (2 * box.halfLength);
@@ -481,6 +544,16 @@ function createViewport() {
 
         renderer.shadowMap.needsUpdate = true;
         placeGizmo();
+        requestRender();
+    }
+
+    // Sets the collisions, given as JSON, and recolors the prisms.
+    function setCollisions(json) {
+        collisions = JSON.parse(json);
+        for (const { name, material, userData } of objects.values()) {
+            if (userData.model && userData.display === 'Prisms')
+                colorColliderPart(userData.model, material.color, collisions[name]);
+        }
         requestRender();
     }
 
@@ -599,12 +672,18 @@ function createViewport() {
     }
 
     // Compiles shaders while the page loads, not on first draw: the scene's,
-    // and those of boxes, outlines and models to come.
+    // and those of boxes, outlines, models and collider parts to come.
     renderer.compile(scene, camera);
     renderer.compile(
         new THREE.Group().add(
             new THREE.Mesh(planeGeometry, createBoxMaterial(false)),
             new THREE.LineSegments(edgeGeometry, createBoxMaterial(true)),
+            new THREE.LineSegments(edgeGeometry, new THREE.LineDashedMaterial()),
+            new THREE.Mesh(planeGeometry, new THREE.MeshBasicMaterial({
+                transparent: true,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            })),
             new LineSegments2(outlineGeometry, outlineMaterial),
             Object.assign(
                 new THREE.Mesh(planeGeometry, modelMaterial),
@@ -640,6 +719,7 @@ function createViewport() {
             setBoxes,
             setSelection,
             setVisibility,
+            setCollisions,
             drawWhenLoaded,
             getViewCenter,
             dispose

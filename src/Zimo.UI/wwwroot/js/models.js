@@ -96,10 +96,49 @@ function parseStl(data) {
         geometry, geometry.hasColors ? coloredMaterial : material);
 }
 
+// The triangles of every mesh in root, in root's frame. Vertices are x, y
+// and z, and triangles are triples of vertex indices.
+function extractMesh(root) {
+    const meshes = [];
+    root.updateMatrixWorld(true);
+    root.traverse(node => {
+        if (node.isMesh)
+            meshes.push(node);
+    });
+
+    let vertexCount = 0;
+    let indexCount = 0;
+    for (const { geometry: { index, attributes: { position } } } of meshes) {
+        vertexCount += position.count;
+        indexCount += index?.count ?? position.count;
+    }
+
+    const positions = new Float64Array(3 * vertexCount);
+    const indices = new Int32Array(indexCount);
+    const vertex = new THREE.Vector3();
+    let vertexOffset = 0;
+    let indexOffset = 0;
+    for (const mesh of meshes) {
+        const { index, attributes: { position } } = mesh.geometry;
+        for (let i = 0; i < position.count; i++) {
+            mesh.getVertexPosition(i, vertex)
+                .applyMatrix4(mesh.matrixWorld)
+                .toArray(positions, 3 * (vertexOffset + i));
+        }
+
+        const count = index?.count ?? position.count;
+        for (let i = 0; i < count; i++)
+            indices[indexOffset + i] = vertexOffset + (index ? index.getX(i) : i);
+        vertexOffset += position.count;
+        indexOffset += count;
+    }
+    return { positions, indices };
+}
+
 /**
  * The glTF or STL model at url, in its own materials and the scene's axes,
- * -Z up and -Y forward. A way to create copies, and their bounds' center and
- * size.
+ * -Z up and -Y forward. A way to create copies, their bounds' center and
+ * size, and a way to extract its triangles into new arrays.
  */
 export function load(url) {
     if (assets.has(url))
@@ -128,7 +167,8 @@ export function load(url) {
         return {
             create: () => SkeletonUtils.clone(root),
             center: bounds.getCenter(new THREE.Vector3()),
-            size: bounds.getSize(new THREE.Vector3())
+            size: bounds.getSize(new THREE.Vector3()),
+            extractMesh: () => extractMesh(root)
         };
     })();
 
