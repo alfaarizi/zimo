@@ -3,13 +3,8 @@ import * as THREE from './three.js';
 // Segments per circle, so that a 20 m bounding circle stays round.
 const CIRCLE_SEGMENT_COUNT = 64;
 
-// The covering circles are fainter than the prisms' edges, and the bounding
-// circles, which enclose them, fainter still.
-const COVERING_CIRCLE_OPACITY = 0.6;
+// The tree's circles are fainter than the prisms' edges.
 const BOUNDING_CIRCLE_OPACITY = 0.25;
-
-// The inscribed circles' dashes and gaps, in meters.
-const DASH_LENGTH = 0.25;
 
 // Colliding prisms turn the scene's hit red, edges and faces. Based on MoveIt,
 // which draws colliding links red.
@@ -27,6 +22,9 @@ let worker = null;
 let nextJobId = 0;
 // By job id, the resolve and reject of the job's promise.
 const jobs = new Map();
+// The geometry of each display of a collider, by its shapes, shared by every
+// part that draws it, so many aircraft of one model hold one copy.
+const geometries = new WeakMap();
 
 function startWorker() {
     const started = new Worker(WORKER_URL, { type: 'module' });
@@ -84,47 +82,65 @@ function pushCircle(segments, { center, radius }, z) {
     }
 }
 
-// Its edges, and its faces, shown only while it collides.
-function createPrism(
-    { footprint: { vertices }, bottomHeight, topHeight },
-    { edge, fill }) {
+// Its edges, and its faces unless facePositions is null.
+function pushPrism(
+    edgePositions,
+    facePositions,
+    { footprint: { vertices }, bottomHeight, topHeight }) {
     const bottom = -bottomHeight;
     const top = -topHeight;
     const [first] = vertices;
-    const edgePositions = [];
-    const facePositions = [];
     for (const [i, a] of vertices.entries()) {
         const b = vertices[(i + 1) % vertices.length];
         edgePositions.push(
             a.x, a.y, bottom, b.x, b.y, bottom,
             a.x, a.y, top, b.x, b.y, top,
             a.x, a.y, bottom, a.x, a.y, top);
-        facePositions.push(
+        facePositions?.push(
             a.x, a.y, bottom, b.x, b.y, bottom, b.x, b.y, top,
             a.x, a.y, bottom, b.x, b.y, top, a.x, a.y, top);
         // The caps, as fans from the first vertex.
         if (i > 0 && i < vertices.length - 1) {
-            facePositions.push(
+            facePositions?.push(
                 first.x, first.y, bottom, a.x, a.y, bottom, b.x, b.y, bottom,
                 first.x, first.y, top, a.x, a.y, top, b.x, b.y, top);
         }
     }
+}
 
-    const faces = new THREE.Mesh(createGeometry(facePositions), fill);
-    faces.visible = false;
-    return new THREE.Group().add(
-        new THREE.LineSegments(createGeometry(edgePositions), edge),
-        faces);
+// All its prisms' edges, or its tree's circles at their nodes' tops, built
+// once.
+function getGeometry(shapes, display) {
+    let byDisplay = geometries.get(shapes);
+    if (!byDisplay)
+        geometries.set(shapes, byDisplay = new Map());
+    let geometry = byDisplay.get(display);
+    if (geometry)
+        return geometry;
+
+    const segments = [];
+    if (display === 'Prisms') {
+        for (const prism of shapes.prisms)
+            pushPrism(segments, null, prism);
+    } else {
+        for (const { circle, topHeight } of shapes.nodes)
+            pushCircle(segments, circle, -topHeight);
+    }
+    geometry = createGeometry(segments);
+    byDisplay.set(display, geometry);
+    return geometry;
 }
 
 /**
- * Draws a part of a collider, its prisms parsed from .NET's PrismCollider JSON,
- * in materials of its own. The Prisms display draws the prisms, and the others
- * draw circles at the prisms' tops. Heights are -z. Lines keep their exact
- * colors, not tone mapped, the same as box lines.
+ * Draws a part of a collider, its shapes parsed from .NET's ColliderShapes
+ * JSON, in materials of its own. The Prisms display draws the prisms, and the
+ * BoundingCircles display the circles of its tree at their nodes' tops.
+ * Heights are -z. Lines keep their exact colors, not tone mapped, the same as
+ * box lines.
  */
-export function createColliderPart(prisms, display) {
+export function createColliderPart(shapes, display) {
     const part = new THREE.Group();
+    part.userData.prisms = shapes.prisms;
     if (display === 'Prisms') {
         const materials = {
             edge: new THREE.LineBasicMaterial({ toneMapped: false }),
@@ -142,60 +158,65 @@ export function createColliderPart(prisms, display) {
             })
         };
         part.userData.materials = materials;
-        return part.add(
-            ...prisms.map(({ prism }) => createPrism(prism, materials)));
+        return part.add(new THREE.LineSegments(
+            getGeometry(shapes, display),
+            materials.edge));
     }
 
-    const segments = [];
-    for (const { prism, boundingCircle, coveringCircles, inscribedCircle }
-        of prisms) {
-        const circles = {
-            BoundingCircles: [boundingCircle],
-            CoveringCircles: coveringCircles,
-            InscribedCircles: [inscribedCircle]
-        }[display];
-        for (const circle of circles)
-            pushCircle(segments, circle, -prism.topHeight);
-    }
-
-    const edge = display === 'InscribedCircles'
-        ? new THREE.LineDashedMaterial({
-            dashSize: DASH_LENGTH,
-            gapSize: DASH_LENGTH,
-            toneMapped: false
-        })
-        : new THREE.LineBasicMaterial({
-            transparent: true,
-            opacity: display === 'BoundingCircles'
-                ? BOUNDING_CIRCLE_OPACITY
-                : COVERING_CIRCLE_OPACITY,
-            toneMapped: false
-        });
-    const lines = new THREE.LineSegments(createGeometry(segments), edge);
-    if (edge.isLineDashedMaterial)
-        lines.computeLineDistances();
+    const edge = new THREE.LineBasicMaterial({
+        transparent: true,
+        opacity: BOUNDING_CIRCLE_OPACITY,
+        toneMapped: false
+    });
     part.userData.materials = { edge };
-    return part.add(lines);
+    return part.add(new THREE.LineSegments(getGeometry(shapes, display), edge));
 }
 
 /** Colors a collider part as its box, but colliding prisms red and filled. */
 export function colorColliderPart(part, color, collidingIndices = []) {
-    const { edge, colliding } = part.userData.materials;
+    const { edge, colliding, fill } = part.userData.materials;
     edge.color.copy(color);
-    if (!colliding)
+    // Rebuilt only when they change, from the colliding prisms alone.
+    const key = collidingIndices.join();
+    if (!colliding || part.userData.collidingKey === key)
         return;
 
-    for (const [index, { children: [edges, faces] }]
-        of part.children.entries()) {
-        const isColliding = collidingIndices.includes(index);
-        edges.material = isColliding ? colliding : edge;
-        faces.visible = isColliding;
+    part.userData.collidingKey = key;
+    const [lines, overlay] = part.children;
+    if (overlay) {
+        overlay.removeFromParent();
+        disposeOverlay(overlay);
     }
+    if (collidingIndices.length === 0)
+        return;
+
+    const edgePositions = [];
+    const facePositions = [];
+    for (const index of collidingIndices)
+        pushPrism(edgePositions, facePositions, part.userData.prisms[index]);
+    const edges = new THREE.LineSegments(createGeometry(edgePositions), colliding);
+    const faces = new THREE.Mesh(createGeometry(facePositions), fill);
+    // Over the prisms' own edges, as their material comes later.
+    edges.renderOrder = faces.renderOrder = lines.renderOrder;
+    part.add(new THREE.Group().add(edges, faces));
 }
 
-/** Frees a collider part's geometry and materials. */
+function disposeOverlay(overlay) {
+    overlay.traverse(({ geometry }) => geometry?.dispose());
+}
+
+/** Frees a collider part's materials and its own geometry, not the shared. */
 export function disposeColliderPart(part) {
-    part.traverse(({ geometry }) => geometry?.dispose());
+    const [, overlay] = part.children;
+    if (overlay)
+        disposeOverlay(overlay);
     for (const material of Object.values(part.userData.materials))
         material.dispose();
+}
+
+/** Frees the geometry that the parts of a collider's shapes share. */
+export function disposeColliderShapes(shapes) {
+    for (const geometry of geometries.get(shapes)?.values() ?? [])
+        geometry.dispose();
+    geometries.delete(shapes);
 }

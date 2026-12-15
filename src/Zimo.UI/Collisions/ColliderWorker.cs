@@ -11,9 +11,10 @@ namespace Zimo.UI.Collisions;
 [SupportedOSPlatform("browser")]
 public static partial class ColliderWorker
 {
-    // CollisionBench's aircraft settings, the cell size in meters.
-    private const double CellSize = 0.1;
-    private const int MaxPrismCount = 16;
+    // The cell size and tolerance in meters, so every prism point lies within
+    // about Tolerance + 2 CellSize of the solid, half CollisionBench's buffer.
+    private const double CellSize = 0.05;
+    private const double Tolerance = 0.05;
 
     /// <summary>
     /// Decomposes a mesh into convex prisms, packed as
@@ -25,8 +26,7 @@ public static partial class ColliderWorker
     /// <param name="indices">The triangles, as triples of vertex indices.</param>
     [JSExport]
     public static double[] DecomposeMesh(double[] positions, int[] indices)
-        => PackedPrisms.Pack(GuillotineDecomposer.Decompose(
-                Heightfield.Rasterize(positions, indices, CellSize),
-                MaxPrismCount)
-            .Prisms);
+        => PackedPrisms.Pack(PrismDecomposer.Decompose(
+            SpanField.Rasterize(positions, indices, CellSize),
+            Tolerance));
 }

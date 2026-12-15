@@ -10,10 +10,16 @@ import {
     colorColliderPart,
     createColliderPart,
     decomposeMesh,
-    disposeColliderPart
+    disposeColliderPart,
+    disposeColliderShapes
 } from './colliders.js';
 import { createGizmo } from './gizmo.js';
-import { load as loadModel, material as modelMaterial } from './models.js';
+import {
+    load as loadModel,
+    material as modelMaterial,
+    readCollider,
+    storeCollider
+} from './models.js';
 import { createPicker } from './picking.js';
 
 // pixels squared
@@ -197,7 +203,7 @@ function createViewport() {
     });
 
     const objects = new Map();
-    // By model url, its collider's prisms, parsed from .NET's JSON, as
+    // By model url, its collider's shapes, parsed from .NET's JSON, as
     // promises.
     const colliders = new Map();
     // By the id of each object that draws prisms, those colliding, by index.
@@ -317,8 +323,8 @@ function createViewport() {
         view.updateProjectionMatrix();
     }
 
-    // A collider part owns its geometry and materials, and a mesh shares its
-    // asset's.
+    // A collider part owns its materials, and shares its geometry as a mesh
+    // shares its asset's.
     function disposeModel(model) {
         if (model.userData.materials)
             disposeColliderPart(model);
@@ -414,8 +420,17 @@ function createViewport() {
             return colliders.get(url);
 
         const { x, y } = asset.center;
-        const { positions, indices } = asset.extractMesh();
-        const loading = decomposeMesh(positions, indices)
+        const loading = readCollider(url)
+            .catch(error => console.warn('Failed to read a collider.', error))
+            .then(async stored => {
+                if (stored)
+                    return stored;
+
+                const { positions, indices } = asset.extractMesh();
+                const prisms = await decomposeMesh(positions, indices);
+                storeCollider(url, prisms);
+                return prisms;
+            })
             .then(prisms => dotNetHelper.invokeMethodAsync(
                 'SetModelCollider', url, new Uint8Array(prisms.buffer), x, y))
             .then(JSON.parse);
@@ -655,6 +670,9 @@ function createViewport() {
 
         for (const [id, object] of objects)
             remove(id, object);
+        // Once built, as a collider may still be building.
+        for (const loading of colliders.values())
+            loading.then(disposeColliderShapes, () => {});
 
         gizmo.dispose();
         keyLight.dispose();

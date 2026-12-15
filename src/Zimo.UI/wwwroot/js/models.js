@@ -32,24 +32,31 @@ const fileLoader = new THREE.FileLoader().setResponseType('arraybuffer');
 // Imported models are kept by the browser for reloads, at urls naming their
 // content by its SHA-256 digest, as RFC 6920 does.
 const STORED_URL_PREFIX = 'ni:///sha-256;';
-let database = null;
+// Colliders of stored models are kept too, under this version of the
+// decomposition, so a changed decomposition computes them again.
+const COLLIDER_VERSION = 2;
+// A database per store, so adding a store upgrades no database that a tab of
+// an older version holds open, which would wait until that tab closes.
+const DATABASE_NAMES = { models: 'zimo', colliders: 'zimo-colliders' };
+const databases = {};
 
-function openDatabase() {
-    database ??= new Promise((resolve, reject) => {
-        const request = indexedDB.open('zimo', 1);
+function openDatabase(storeName) {
+    databases[storeName] ??= new Promise((resolve, reject) => {
+        const request = indexedDB.open(DATABASE_NAMES[storeName]);
         request.onupgradeneeded = () =>
-            request.result.createObjectStore('models');
+            request.result.createObjectStore(storeName);
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
     });
-    return database;
+    return databases[storeName];
 }
 
-// Runs operation on the stored models, giving its request's result once
-// committed.
-async function transact(mode, operation) {
-    const transaction = (await openDatabase()).transaction('models', mode);
-    const request = operation(transaction.objectStore('models'));
+// Runs operation on a store, the models' unless named, giving its request's
+// result once committed.
+async function transact(mode, operation, storeName = 'models') {
+    const transaction = (await openDatabase(storeName))
+        .transaction(storeName, mode);
+    const request = operation(transaction.objectStore(storeName));
     return new Promise((resolve, reject) => {
         transaction.oncomplete = () => resolve(request?.result);
         // After any error too.
@@ -213,14 +220,39 @@ export async function importModels(input) {
 /** Deletes the stored models but those at urls. */
 export function retain(urls) {
     const kept = new Set(urls);
-    return transact('readwrite', models => {
-        models.getAllKeys().onsuccess = ({ target }) => {
-            for (const url of target.result) {
-                if (!kept.has(url))
-                    models.delete(url);
-            }
-        };
-    }).catch(error => console.warn('Failed to delete unused models.', error));
+    return Promise.all(['models', 'colliders'].map(storeName =>
+        transact('readwrite', store => {
+            store.getAllKeys().onsuccess = ({ target }) => {
+                for (const url of target.result) {
+                    if (!kept.has(url))
+                        store.delete(url);
+                }
+            };
+        }, storeName)))
+        .catch(error => console.warn('Failed to delete unused models.', error));
+}
+
+/**
+ * Reads the stored collider of the model at url, packed as .NET's
+ * PackedPrisms, if the model is stored and this decomposition computed it.
+ */
+export async function readCollider(url) {
+    if (!url.startsWith(STORED_URL_PREFIX))
+        return undefined;
+
+    const entry = await transact('readonly', colliders =>
+        colliders.get(url), 'colliders');
+    return entry?.version === COLLIDER_VERSION ? entry.prisms : undefined;
+}
+
+/** Keeps the collider of a stored model at url, for reloads. */
+export function storeCollider(url, prisms) {
+    if (!url.startsWith(STORED_URL_PREFIX))
+        return;
+
+    transact('readwrite', colliders =>
+        colliders.put({ version: COLLIDER_VERSION, prisms }, url), 'colliders')
+        .catch(error => console.warn('Failed to store a collider.', error));
 }
 
 // Preloads stored models while the app starts; failures surface on use.

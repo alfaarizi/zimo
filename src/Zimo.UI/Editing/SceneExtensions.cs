@@ -17,9 +17,7 @@ internal static class SceneExtensions
     private static readonly (string Path, ModelDisplay Display)[] ColliderParts =
     [
         (PrismsPath, ModelDisplay.Prisms),
-        ("collider/bounding_circles", ModelDisplay.BoundingCircles),
-        ("collider/covering_circles", ModelDisplay.CoveringCircles),
-        ("collider/inscribed_circles", ModelDisplay.InscribedCircles)
+        ("collider/bounding_circles", ModelDisplay.BoundingCircles)
     ];
 
     /// <summary>

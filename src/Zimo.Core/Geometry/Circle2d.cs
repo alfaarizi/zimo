@@ -65,79 +65,6 @@ public readonly record struct Circle2d(Point2d Center, double Radius)
         return circle with { Radius = radius };
     }
 
-    /// <summary>
-    /// Computes the maximum inscribed circle of a convex polygon, centered at its
-    /// Chebyshev center.
-    /// </summary>
-    /// <remarks>
-    /// Tests the point equidistant from every triple of edges in O(n^4) time.
-    /// </remarks>
-    public static Circle2d CreateMaxInscribed(ConvexPolygon2d polygon)
-    {
-        var edgeCount = polygon.Normals.Length;
-        var bestCircle = new Circle2d(polygon.Vertices[0], 0);
-
-        for (var edgeA = 0; edgeA < edgeCount; edgeA++)
-            for (var edgeB = edgeA + 1; edgeB < edgeCount; edgeB++)
-                for (var edgeC = edgeB + 1; edgeC < edgeCount; edgeC++)
-                {
-                    // Parallel edges yield NaN, which never compares greater.
-                    var center = ComputeEquidistantPoint(
-                        polygon,
-                        edgeA,
-                        edgeB,
-                        edgeC);
-                    var radius = ComputeSignedDistanceToBoundary(polygon, center);
-                    if (radius > bestCircle.Radius)
-                        bestCircle = new(center, radius);
-                }
-
-        return bestCircle;
-    }
-
-    // The point equidistant from the lines of edges A, B and C. Each line is
-    // dot(normal, p) = dot(normal, vertex). Subtracting the line of C from those
-    // of A and B gives the 2x2 system a p = b, solved by Cramer's rule.
-    private static Point2d ComputeEquidistantPoint(
-        ConvexPolygon2d polygon,
-        int edgeA,
-        int edgeB,
-        int edgeC)
-    {
-        var vertices = polygon.Vertices;
-        var normals = polygon.Normals;
-        var offsetC = Dot(normals[edgeC], vertices[edgeC]);
-
-        var a11 = normals[edgeA].X - normals[edgeC].X;
-        var a12 = normals[edgeA].Y - normals[edgeC].Y;
-        var b1 = Dot(normals[edgeA], vertices[edgeA]) - offsetC;
-
-        var a21 = normals[edgeB].X - normals[edgeC].X;
-        var a22 = normals[edgeB].Y - normals[edgeC].Y;
-        var b2 = Dot(normals[edgeB], vertices[edgeB]) - offsetC;
-
-        var determinant = a11 * a22 - a12 * a21;
-        return new(
-            (b1 * a22 - a12 * b2) / determinant,
-            (a11 * b2 - b1 * a21) / determinant);
-    }
-
-    // Signed distance from point to the nearest edge line (negative if outside).
-    private static double ComputeSignedDistanceToBoundary(
-        ConvexPolygon2d polygon,
-        Point2d point)
-    {
-        var distance = double.MaxValue;
-        for (var edgeIndex = 0; edgeIndex < polygon.Normals.Length; edgeIndex++)
-        {
-            var normal = polygon.Normals[edgeIndex];
-            distance = Math.Min(
-                distance,
-                Dot(normal, polygon.Vertices[edgeIndex]) - Dot(normal, point));
-        }
-        return distance;
-    }
-
     private static Circle2d CreateFromDiameter(Point2d a, Point2d b)
     {
         var center = new Point2d((a.X + b.X) / 2, (a.Y + b.Y) / 2);
@@ -170,9 +97,6 @@ public readonly record struct Circle2d(Point2d Center, double Radius)
             a.Y + (abX * acSquared - acX * abSquared) / denominator);
         return new(center, Distance(center, a));
     }
-
-    private static double Dot(Point2d a, Point2d b)
-        => a.X * b.X + a.Y * b.Y;
 
     private static double Distance(Point2d a, Point2d b)
     {

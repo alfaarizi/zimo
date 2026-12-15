@@ -11,14 +11,15 @@ public enum ModelDisplay
     /// <summary>The collider's convex prisms, the shapes that collide.</summary>
     Prisms = 1,
 
-    /// <summary>The minimum enclosing circle of each prism.</summary>
+    /// <summary>
+    /// The circles of the collider's tree, each the minimum enclosing circle of
+    /// a node's prisms.
+    /// </summary>
     BoundingCircles = 2,
 
-    /// <summary>
-    /// The minimum enclosing circles of each prism's slabs along its long side.
-    /// </summary>
+    /// <summary>Obsolete. Boxes saved with it are dropped on load.</summary>
     CoveringCircles = 3,
 
-    /// <summary>The maximum inscribed circle of each prism.</summary>
+    /// <summary>Obsolete. Boxes saved with it are dropped on load.</summary>
     InscribedCircles = 4
 }

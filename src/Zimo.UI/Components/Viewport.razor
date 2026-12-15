@@ -1,4 +1,3 @@
-@using System.Collections.Immutable
 @using System.Runtime.InteropServices
 @using System.Text.Json
 @using Zimo.Assets
@@ -156,7 +155,7 @@
     /// <summary>
     /// Sets the collider of the model at <paramref name="url"/> from the prisms
     /// that its mesh decomposed into off the UI thread, and returns the prisms
-    /// with their circles as JSON.
+    /// with their tree's circles as JSON.
     /// </summary>
     /// <remarks>
     /// The <paramref name="packedPrisms"/> are as <see cref="PackedPrisms"/>
@@ -170,16 +169,15 @@
         double centerX,
         double centerY)
     {
-        ImmutableArray<PrismCollider> prisms =
+        var tree = new ColliderTree(
         [
-            .. PackedPrisms
-                .Unpack(MemoryMarshal.Cast<byte, double>(packedPrisms))
-                .Select(prism => new PrismCollider(prism))
-        ];
-        _collisions.SetCollider(url, prisms, new(centerX, centerY));
+            .. PackedPrisms.Unpack(MemoryMarshal.Cast<byte, double>(packedPrisms))
+        ]);
+        _collisions.SetCollider(url, tree, new(centerX, centerY));
         StateHasChanged();
         return JsonSerializer.Serialize(
-            prisms, AppJsonContext.Default.ImmutableArrayPrismCollider);
+            new ColliderShapes(tree.Prisms, tree.GetNodes()),
+            AppJsonContext.Default.ColliderShapes);
     }
 
     private Task Commit(bool changed)

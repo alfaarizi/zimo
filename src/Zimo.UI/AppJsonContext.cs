@@ -1,7 +1,6 @@
-using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Zimo.Assets;
+using Zimo.UI.Collisions;
 using Zimo.UI.Persistence;
 using Zimo.Visualization.Primitives;
 
@@ -17,7 +16,7 @@ namespace Zimo.UI;
     RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(IReadOnlyList<BoxPrimitive>))]
 [JsonSerializable(typeof(Dictionary<string, int[]>))]
-[JsonSerializable(typeof(ImmutableArray<PrismCollider>))]
+[JsonSerializable(typeof(ColliderShapes))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(WorkspaceState))]
 internal sealed partial class AppJsonContext : JsonSerializerContext;

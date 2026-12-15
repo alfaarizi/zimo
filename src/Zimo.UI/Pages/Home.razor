@@ -83,7 +83,13 @@
     {
         var state = Storage.Get(
             StorageKey, AppJsonContext.Default.WorkspaceState);
-        _scene.ReplaceBoxes(state?.Boxes ?? SampleBoxes);
+        // Without the collider circles that earlier versions drew.
+        _scene.ReplaceBoxes(
+            state?.Boxes
+                .Where(box => box.Style.Display is not (
+                    ModelDisplay.CoveringCircles or ModelDisplay.InscribedCircles))
+                .ToArray()
+            ?? SampleBoxes);
         _scene.AddRule(scene =>
         {
             if (!scene.TryGetBox("vehicle", out var vehicle))

@@ -18,6 +18,9 @@ public readonly record struct ConvexPolygon2d
     /// <remarks>Matches B2_MAX_POLYGON_VERTICES in Box2D.</remarks>
     public const int MaxVertexCount = 8;
 
+    // Minimum sine of a non-collinear left turn.
+    private const double MinTurnSine = 1e-9;
+
     /// <summary>Gets the vertices in counterclockwise order.</summary>
     public ImmutableArray<Point2d> Vertices { get; }
 
@@ -173,7 +176,7 @@ public readonly record struct ConvexPolygon2d
         return hash.ToHashCode();
     }
 
-    // Andrew's monotone chain, counterclockwise and without collinear points.
+    // Computes a counterclockwise convex hull using Andrew's monotone chain.
     private static Point2d[] ComputeConvexHull(ReadOnlySpan<Point2d> points)
     {
         var sortedPoints = points.ToArray();
@@ -201,12 +204,44 @@ public readonly record struct ConvexPolygon2d
             hull[hullCount++] = point;
         }
 
-        // The last point repeats the first.
-        return hull[..Math.Max(hullCount - 1, 0)];
+        // Excludes the duplicate closing vertex.
+        var vertexCount = Math.Max(hullCount - 1, 0);
+
+        // Removes nearly collinear vertices, based on b2ComputeHull.
+        // Each removed vertex lies within MinTurnSine times the preceding
+        // edge length (of the line) through its neighbors.
+        var vertexIndex = 0;
+        while (vertexCount > 2 && vertexIndex < vertexCount)
+        {
+            var previous = hull[(vertexIndex + vertexCount - 1) % vertexCount];
+            var next = hull[(vertexIndex + 1) % vertexCount];
+            if (TurnsLeft(previous, hull[vertexIndex], next))
+            {
+                vertexIndex++;
+                continue;
+            }
+
+            hull.AsSpan(vertexIndex + 1, vertexCount - vertexIndex - 1)
+                .CopyTo(hull.AsSpan(vertexIndex));
+            vertexCount--;
+            vertexIndex = 0;
+        }
+        return hull[..vertexCount];
     }
 
-    // The 2D cross product of a - origin and b - origin, positive when b is left of
-    // the line from origin to a.
+    // Tests whether b lies to the left of the line from origin to a,
+    // excluding nearly collinear points.
+    private static bool TurnsLeft(Point2d origin, Point2d a, Point2d b)
+    {
+        var (deltaAX, deltaAY) = (a.X - origin.X, a.Y - origin.Y);
+        var (deltaBX, deltaBY) = (b.X - origin.X, b.Y - origin.Y);
+        return Cross(origin, a, b) > MinTurnSine * Math.Sqrt(
+            (deltaAX * deltaAX + deltaAY * deltaAY)
+                * (deltaBX * deltaBX + deltaBY * deltaBY));
+    }
+
+    // Computes the 2D cross product of vectors from origin to a and b.
+    // Positive when b lies to the left of the line from origin to a.
     private static double Cross(Point2d origin, Point2d a, Point2d b)
         => (a.X - origin.X) * (b.Y - origin.Y)
             - (a.Y - origin.Y) * (b.X - origin.X);
