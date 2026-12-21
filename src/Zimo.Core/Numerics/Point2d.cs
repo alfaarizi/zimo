@@ -1,17 +1,49 @@
+using System.Runtime.CompilerServices;
+
 namespace Zimo.Core.Numerics;
 
 /// <summary>Represents a point in 2D space.</summary>
 /// <remarks>
-/// Points are ordered lexicographically by X, then Y, for monotone chain hull
-/// construction. Based on CGAL's Point_2.
+/// Also represents a 2D vector, as .NET's Vector2 does. Points are ordered
+/// lexicographically by X, then Y, for monotone chain hull construction.
+/// Arithmetic is aggressively inlined, as in Unity.Mathematics, for hot loops
+/// compiled ahead of time. Based on CGAL's Point_2.
 /// </remarks>
 public readonly record struct Point2d(double X, double Y) : IComparable<Point2d>
 {
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Point2d operator +(Point2d a, Point2d b)
+        => new(a.X + b.X, a.Y + b.Y);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Point2d operator -(Point2d a, Point2d b)
+        => new(a.X - b.X, a.Y - b.Y);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Point2d operator *(double scale, Point2d point)
+        => new(scale * point.X, scale * point.Y);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Point2d operator /(Point2d point, double divisor)
+        => new(point.X / divisor, point.Y / divisor);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double Dot(Point2d a, Point2d b)
+        => a.X * b.X + a.Y * b.Y;
+
+    /// <summary>
+    /// Computes the signed 2D cross product. Positive when <paramref name="b"/>
+    /// points to the left of <paramref name="a"/>.
+    /// </summary>
+    /// <remarks>Based on Box2D's b2Cross.</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double Cross(Point2d a, Point2d b)
+        => a.X * b.Y - a.Y * b.X;
+
     public static double Distance(Point2d a, Point2d b)
     {
-        var deltaX = b.X - a.X;
-        var deltaY = b.Y - a.Y;
-        return Math.Sqrt(deltaX * deltaX + deltaY * deltaY);
+        var delta = b - a;
+        return Math.Sqrt(Dot(delta, delta));
     }
 
     /// <summary>
@@ -21,8 +53,7 @@ public readonly record struct Point2d(double X, double Y) : IComparable<Point2d>
     /// left of the line from <paramref name="origin"/> to <paramref name="a"/>.
     /// </summary>
     public static double Cross(Point2d origin, Point2d a, Point2d b)
-        => (a.X - origin.X) * (b.Y - origin.Y)
-            - (a.Y - origin.Y) * (b.X - origin.X);
+        => Cross(a - origin, b - origin);
 
     /// <summary>Computes the centroid of the points.</summary>
     /// <exception cref="ArgumentOutOfRangeException">
@@ -32,13 +63,10 @@ public readonly record struct Point2d(double X, double Y) : IComparable<Point2d>
     {
         ArgumentOutOfRangeException.ThrowIfZero(points.Length, nameof(points));
 
-        var (sumX, sumY) = (points[0].X, points[0].Y);
+        var sum = points[0];
         foreach (var point in points[1..])
-        {
-            sumX += point.X;
-            sumY += point.Y;
-        }
-        return new(sumX / points.Length, sumY / points.Length);
+            sum += point;
+        return sum / points.Length;
     }
 
     public int CompareTo(Point2d other)

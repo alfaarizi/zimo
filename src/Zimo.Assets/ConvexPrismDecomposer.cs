@@ -96,18 +96,13 @@ public sealed class ConvexPrismDecomposer
                     bounds);
                 var footprint = ConvexPolygon2d.ComputeEnclosingVertices(
                     bins.GetOutlineCorners(occupiedBounds));
-                if (solid.ContainsPrism(
-                    footprint,
-                    occupiedBounds.LayerStart,
-                    occupiedBounds.LayerEnd))
+                HeightFieldSpan layers
+                    = new(occupiedBounds.LayerStart, occupiedBounds.LayerEnd);
+                if (solid.ContainsPrism(footprint, layers))
                 {
                     splitLeaves.Add((
                         occupiedBounds,
-                        VoxelPrism.Create(
-                            grid,
-                            footprint,
-                            occupiedBounds.LayerStart,
-                            occupiedBounds.LayerEnd)));
+                        VoxelPrism.Create(grid, footprint, layers)));
                     pendingSpanCount = spanStart;
                     continue;
                 }
@@ -189,8 +184,7 @@ public sealed class ConvexPrismDecomposer
                     || replacedPrismIndices.Contains(secondPrismIndex)
                     || !region.ContainsPrism(
                         mergedPrism.Footprint,
-                        mergedPrism.LayerStart,
-                        mergedPrism.LayerEnd))
+                        mergedPrism.Layers))
                     continue;
 
                 replacedPrismIndices.Add(firstPrismIndex);
@@ -356,20 +350,18 @@ file readonly record struct VoxelBounds(
 // Volume is the number of covered voxel centers.
 file readonly record struct VoxelPrism(
     Point2d[] Footprint,
-    int LayerStart,
-    int LayerEnd,
+    HeightFieldSpan Layers,
     long Volume)
 {
     public static VoxelPrism Create(
         VoxelGrid grid,
         Point2d[] footprint,
-        int layerStart,
-        int layerEnd)
+        HeightFieldSpan layers)
         => new(
             footprint,
-            layerStart,
-            layerEnd,
-            (long)grid.CountCellsInside(footprint) * (layerEnd - layerStart));
+            layers,
+            (long)grid.CountCellsInside(footprint)
+                * (layers.LayerEnd - layers.LayerStart));
 
     // Encloses both footprints and layer ranges.
     public VoxelPrism MergeWith(VoxelPrism other, VoxelGrid grid)
@@ -381,8 +373,7 @@ file readonly record struct VoxelPrism(
         return Create(
             grid,
             ConvexPolygon2d.ComputeEnclosingVertices(points),
-            Math.Min(LayerStart, other.LayerStart),
-            Math.Max(LayerEnd, other.LayerEnd));
+            Layers.Union(other.Layers));
     }
 
     public ConvexPrism3d ToConvexPrism3d(VoxelGrid grid)
@@ -392,8 +383,8 @@ file readonly record struct VoxelPrism(
             vertices[vertexIndex] = grid.IndexToWorld(Footprint[vertexIndex]);
         return new(
             new(vertices),
-            grid.GetLayerBottomHeight(LayerStart),
-            grid.GetLayerBottomHeight(LayerEnd));
+            grid.GetLayerBottomHeight(Layers.LayerStart),
+            grid.GetLayerBottomHeight(Layers.LayerEnd));
     }
 }
 

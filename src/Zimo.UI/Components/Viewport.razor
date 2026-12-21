@@ -7,6 +7,7 @@
 @using Zimo.UI.Selection
 @using Zimo.UI.Visibility
 @using Zimo.Visualization
+@inherits SelectionComponentBase
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -18,12 +19,6 @@
 @code {
     [Parameter, EditorRequired]
     public Scene Scene { get; set; } = null!;
-
-    [Parameter, EditorRequired]
-    public SelectionModel Selection { get; set; } = null!;
-
-    [Parameter]
-    public EventCallback SelectionChanged { get; set; }
 
     [Parameter, EditorRequired]
     public VisibilityModel Visibility { get; set; } = null!;
@@ -107,17 +102,6 @@
                 .ToList();
     }
 
-    [JSInvokable]
-    public Task Select(
-        string[] ids,
-        SelectionOperation operation,
-        string? activeId)
-        => Commit(Selection.Select(ids, operation, activeId));
-
-    [JSInvokable]
-    public Task SelectAll()
-        => Commit(Selection.SelectAll());
-
     /// <summary>Where the camera looks, on the ground.</summary>
     public Point2d GetViewCenter()
         => _viewport?.Invoke<Point2d>("getViewCenter") ?? default;
@@ -131,17 +115,16 @@
     [JSInvokable]
     public Task Transform(int drag, Point2d pivot, Point2d offset, double angle)
     {
-        var motion = new Pose2d(pivot.X + offset.X, pivot.Y + offset.Y, angle);
+        var before = new Pose2d(pivot.X, pivot.Y, 0);
+        var after = new Pose2d(pivot.X + offset.X, pivot.Y + offset.Y, angle);
         History.Record(
             () => Scene.Edit(Selection.SelectedIds, primitive =>
             {
                 var (_, box, _, _) = primitive;
-                var (x, y) = motion.TransformPoint(
-                    new(box.Pose.X - pivot.X, box.Pose.Y - pivot.Y));
                 return primitive with
                 {
                     Box = new(
-                        new(x, y, box.Pose.Theta + angle),
+                        box.Pose.MoveWith(before, after),
                         box.HalfLength,
                         box.HalfWidth)
                 };
@@ -187,14 +170,6 @@
                 LandingGearSerializer.Deserialize(
                     MemoryMarshal.Cast<byte, double>(serializedLandingGear))),
             AppJsonContext.Default.ColliderShapes);
-    }
-
-    private Task Commit(bool isChanged)
-    {
-        if (!isChanged)
-            return Task.CompletedTask;
-        StateHasChanged();
-        return SelectionChanged.InvokeAsync();
     }
 
     public void Dispose()

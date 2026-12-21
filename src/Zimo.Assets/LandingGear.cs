@@ -80,12 +80,13 @@ public readonly record struct LandingGear(
 
         // Tilts the plane to the vertex of least slope, comparing squared slopes.
         var (floorX, floorY, floorHeight) = vertices[lowestVertexIndex];
+        var floor = new Point2d(floorX, floorY);
         var (edgeEndIndex, edgeRise, edgeSquaredLength) = (-1, 0.0, 0.0);
         for (var vertexIndex = 0; vertexIndex < vertices.Length; vertexIndex++)
         {
             var (x, y, height) = vertices[vertexIndex];
-            var squaredLength
-                = (x - floorX) * (x - floorX) + (y - floorY) * (y - floorY);
+            var offset = new Point2d(x, y) - floor;
+            var squaredLength = Point2d.Dot(offset, offset);
             var rise = height - floorHeight;
             if (squaredLength >= MinLegSpacing * MinLegSpacing
                 && (edgeEndIndex < 0
@@ -100,19 +101,19 @@ public readonly record struct LandingGear(
         // Rotates the plane about the contact edge by the smallest supporting slope.
         var edgeLength = Math.Sqrt(edgeSquaredLength);
         var edgeSlope = edgeRise / edgeLength;
-        var (edgeEndX, edgeEndY, _) = vertices[edgeEndIndex];
-        var alongX = (edgeEndX - floorX) / edgeLength;
-        var alongY = (edgeEndY - floorY) / edgeLength;
+        var edgeDirection
+            = (vertices[edgeEndIndex].ToPoint2d() - floor) / edgeLength;
         var leftSlope = double.PositiveInfinity;
         var rightSlope = double.NegativeInfinity;
         for (var vertexIndex = 0; vertexIndex < vertices.Length; vertexIndex++)
         {
             var (x, y, height) = vertices[vertexIndex];
-            var across = alongX * (y - floorY) - alongY * (x - floorX);
+            var offset = new Point2d(x, y) - floor;
+            var across = Point2d.Cross(edgeDirection, offset);
             if (Math.Abs(across) < MinLegSpacing)
                 continue;
 
-            var along = alongX * (x - floorX) + alongY * (y - floorY);
+            var along = Point2d.Dot(edgeDirection, offset);
             var slope = (height - floorHeight - edgeSlope * along) / across;
             if (across > 0)
                 leftSlope = Math.Min(leftSlope, slope);
@@ -120,8 +121,8 @@ public readonly record struct LandingGear(
                 rightSlope = Math.Max(rightSlope, slope);
         }
         var crossSlope = leftSlope <= -rightSlope ? leftSlope : rightSlope;
-        var slopeX = edgeSlope * alongX - crossSlope * alongY;
-        var slopeY = edgeSlope * alongY + crossSlope * alongX;
+        var (slopeX, slopeY) = edgeSlope * edgeDirection
+            - crossSlope * new Point2d(edgeDirection.Y, -edgeDirection.X);
         // Rejects excessive and NaN floor slopes.
         if (!(slopeX * slopeX + slopeY * slopeY <= MaxFloorSlope * MaxFloorSlope))
             return false;
@@ -137,7 +138,7 @@ public readonly record struct LandingGear(
                 (int)Math.Floor(x / ContactCellSize),
                 (int)Math.Floor(y / ContactCellSize));
             var (sum, count) = contactsByCell.GetValueOrDefault(cell);
-            contactsByCell[cell] = (new(sum.X + x, sum.Y + y), count + 1);
+            contactsByCell[cell] = (sum + new Point2d(x, y), count + 1);
         }
 
         // Groups 8-connected cells into patches and computes their contact centroids.
@@ -154,16 +155,14 @@ public readonly record struct LandingGear(
             while (pendingCells.TryDequeue(out var cell))
             {
                 var (cellSum, cellCount) = contactsByCell[cell];
-                (sum, count) = (
-                    new(sum.X + cellSum.X, sum.Y + cellSum.Y),
-                    count + cellCount);
+                (sum, count) = (sum + cellSum, count + cellCount);
                 for (var cellY = cell.Y - 1; cellY <= cell.Y + 1; cellY++)
                     for (var cellX = cell.X - 1; cellX <= cell.X + 1; cellX++)
                         if (contactsByCell.ContainsKey(new(cellX, cellY))
                             && joinedCells.Add(new(cellX, cellY)))
                             pendingCells.Enqueue(new(cellX, cellY));
             }
-            patchCenters.Add(new(sum.X / count, sum.Y / count));
+            patchCenters.Add(sum / count);
         }
 
         if (!TryFindTowedLeg(
@@ -239,22 +238,19 @@ public readonly record struct LandingGear(
 
                 var mainCenter = Point2d.ComputeCentroid(mainLegCenters);
                 var wheelbase = Point2d.Distance(mainCenter, towedLegCenter);
-                var headingX = (towedLegCenter.X - mainCenter.X) / wheelbase;
-                var headingY = (towedLegCenter.Y - mainCenter.Y) / wheelbase;
+                var heading = (towedLegCenter - mainCenter) / wheelbase;
                 var minAcross = double.PositiveInfinity;
                 var maxAcross = double.NegativeInfinity;
                 var asymmetry = 0.0;
                 foreach (var mainLegCenter in mainLegCenters)
                 {
-                    var offsetX = mainLegCenter.X - mainCenter.X;
-                    var offsetY = mainLegCenter.Y - mainCenter.Y;
-                    var along = headingX * offsetX + headingY * offsetY;
-                    var across = headingX * offsetY - headingY * offsetX;
+                    var offset = mainLegCenter - mainCenter;
+                    var along = Point2d.Dot(heading, offset);
+                    var across = Point2d.Cross(heading, offset);
                     minAcross = Math.Min(minAcross, across);
                     maxAcross = Math.Max(maxAcross, across);
-                    Point2d mirroredLegCenter = new(
-                        mainCenter.X + along * headingX + across * headingY,
-                        mainCenter.Y + along * headingY - across * headingX);
+                    var mirroredLegCenter = mainCenter + along * heading
+                        + across * new Point2d(heading.Y, -heading.X);
                     asymmetry = Math.Max(
                         asymmetry,
                         along < wheelbase - MinLegSpacing

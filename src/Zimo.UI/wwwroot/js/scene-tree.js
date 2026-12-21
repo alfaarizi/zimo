@@ -1,3 +1,5 @@
+import { selectByKey } from './selection.js';
+
 // Excludes the stand-ins for unrendered children.
 const ITEM_SELECTOR = 'fluent-tree-item[data-path]';
 
@@ -110,17 +112,9 @@ export function initialize(host, dotNetHelper) {
             case ' ':
                 select(item, event);
                 break;
-            case 'Escape':
-                invoke('Select', [], 'Replace', null);
-                break;
-            case 'a':
-            case 'A':
-                if (!event.ctrlKey && !event.metaKey)
-                    return;
-                invoke('SelectAll');
-                break;
             default:
-                return;
+                if (!selectByKey(event, invoke))
+                    return;
         }
         event.preventDefault();
         event.stopPropagation();

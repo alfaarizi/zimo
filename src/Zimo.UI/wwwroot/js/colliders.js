@@ -7,6 +7,18 @@ const CIRCLE_SEGMENT_COUNT = 64;
 // The bounding cylinders' circles are fainter than the prisms' edges.
 const BOUNDING_CIRCLE_OPACITY = 0.25;
 
+// Each display's edge material.
+const EDGE_MATERIAL_OPTIONS = {
+    Prisms: { toneMapped: false },
+    BoundingCircles: {
+        transparent: true,
+        opacity: BOUNDING_CIRCLE_OPACITY,
+        toneMapped: false
+    },
+    // Drawn in order, not by depth, as the model stands over it.
+    LandingGear: { depthTest: false, depthWrite: false, toneMapped: false }
+};
+
 // Ring radius at each wheel, in meters, about a light aircraft's tire.
 const WHEEL_RADIUS = 0.2;
 // Lengths to the centimeter, as published aircraft data gives them.
@@ -80,6 +92,23 @@ function createGeometry(positions) {
         'position', new THREE.Float32BufferAttribute(positions, 3));
 }
 
+// Segments along the arc about center, counterclockwise from startAngle
+// through sweepAngle, as finely as a circle of CIRCLE_SEGMENT_COUNT.
+function pushArc(segments, center, radius, startAngle, sweepAngle, z) {
+    const segmentCount
+        = Math.ceil(CIRCLE_SEGMENT_COUNT * sweepAngle / (2 * Math.PI));
+    let previousX = center.x + radius * Math.cos(startAngle);
+    let previousY = center.y + radius * Math.sin(startAngle);
+    for (let segmentIndex = 1; segmentIndex <= segmentCount; segmentIndex++) {
+        const angle = startAngle + sweepAngle * segmentIndex / segmentCount;
+        const x = center.x + radius * Math.cos(angle);
+        const y = center.y + radius * Math.sin(angle);
+        segments.push(previousX, previousY, z, x, y, z);
+        previousX = x;
+        previousY = y;
+    }
+}
+
 // Its edges, and its faces unless facePositions is null.
 function pushPrism(
     edgePositions,
@@ -130,24 +159,6 @@ export function createLabel(text, x = 0, y = 0, z = 0) {
  * their exact colors, not tone mapped, the same as box lines.
  */
 export function createColliderPart(shapes, display) {
-    function pushCircle(segments, { center, radius }, z) {
-        for (
-            let segmentIndex = 0;
-            segmentIndex < CIRCLE_SEGMENT_COUNT;
-            segmentIndex++) {
-            const startAngle = 2 * Math.PI * segmentIndex / CIRCLE_SEGMENT_COUNT;
-            const endAngle
-                = 2 * Math.PI * (segmentIndex + 1) / CIRCLE_SEGMENT_COUNT;
-            segments.push(
-                center.x + radius * Math.cos(startAngle),
-                center.y + radius * Math.sin(startAngle),
-                z,
-                center.x + radius * Math.cos(endAngle),
-                center.y + radius * Math.sin(endAngle),
-                z);
-        }
-    }
-
     // Half the track, across the heading from the main gear to the towed gear.
     function getHalfTrack({
         mainGearCenter: mainGear,
@@ -186,7 +197,7 @@ export function createColliderPart(shapes, display) {
                 left.x, left.y, z, right.x, right.y, z,
                 mainGear.x, mainGear.y, z, towedGear.x, towedGear.y, z);
             for (const gear of [left, right, towedGear])
-                pushCircle(segments, { center: gear, radius: WHEEL_RADIUS }, z);
+                pushArc(segments, gear, WHEEL_RADIUS, 0, 2 * Math.PI, z);
         }
 
         let geometriesByDisplay = geometriesByShapes.get(shapes);
@@ -204,8 +215,10 @@ export function createColliderPart(shapes, display) {
             if (shapes.landingGear)
                 pushLandingGear(segments, shapes.landingGear);
         } else {
-            for (const { footprint, topHeight } of shapes.boundingCylinders)
-                pushCircle(segments, footprint, topHeight);
+            for (const { footprint, topHeight } of shapes.boundingCylinders) {
+                const { center, radius } = footprint;
+                pushArc(segments, center, radius, 0, 2 * Math.PI, topHeight);
+            }
         }
         geometry = createGeometry(segments);
         geometriesByDisplay.set(display, geometry);
@@ -250,50 +263,30 @@ export function createColliderPart(shapes, display) {
     }
 
     const part = new THREE.Group();
+    const edge = new THREE.LineBasicMaterial(EDGE_MATERIAL_OPTIONS[display]);
     part.userData.prisms = shapes.prisms;
-    if (display === 'Prisms') {
-        const materials = {
-            edge: new THREE.LineBasicMaterial({ toneMapped: false }),
-            colliding: new THREE.LineBasicMaterial({
-                color: COLLIDING_COLOR,
-                toneMapped: false
-            }),
-            fill: new THREE.MeshBasicMaterial({
-                color: COLLIDING_COLOR,
-                transparent: true,
-                opacity: COLLIDING_FILL_OPACITY,
-                side: THREE.DoubleSide,
-                depthWrite: false,
-                toneMapped: false
-            })
-        };
-        part.userData.materials = materials;
-        return part.add(new THREE.LineSegments(getGeometry(), materials.edge));
-    }
-
-    if (display === 'LandingGear') {
-        // Drawn in order, not by depth, as the model stands over it.
-        const edge = new THREE.LineBasicMaterial({
-            depthTest: false,
+    part.userData.materials = display !== 'Prisms' ? { edge } : {
+        edge,
+        colliding: new THREE.LineBasicMaterial({
+            color: COLLIDING_COLOR,
+            toneMapped: false
+        }),
+        fill: new THREE.MeshBasicMaterial({
+            color: COLLIDING_COLOR,
+            transparent: true,
+            opacity: COLLIDING_FILL_OPACITY,
+            side: THREE.DoubleSide,
             depthWrite: false,
             toneMapped: false
-        });
-        part.userData.materials = { edge };
+        })
+    };
+    part.add(new THREE.LineSegments(getGeometry(), edge));
+    if (display === 'LandingGear') {
         part.userData.landingGear = shapes.landingGear;
         // Then the group that setMaxSteerAngle draws in.
-        return part.add(
-            new THREE.LineSegments(getGeometry(), edge),
-            new THREE.Group(),
-            ...createLandingGearLabels());
+        part.add(new THREE.Group(), ...createLandingGearLabels());
     }
-
-    const edge = new THREE.LineBasicMaterial({
-        transparent: true,
-        opacity: BOUNDING_CIRCLE_OPACITY,
-        toneMapped: false
-    });
-    part.userData.materials = { edge };
-    return part.add(new THREE.LineSegments(getGeometry(), edge));
+    return part;
 }
 
 /** Colors a collider part as its box, but colliding prisms red and filled. */
@@ -330,6 +323,14 @@ export function colorColliderPart(part, color, collidingIndices = []) {
  * in degrees, or that it isn't set. Rebuilt only when it changes.
  */
 export function setMaxSteerAngle(part, maxSteerAngle) {
+    // On the wedge's circle about the towed gear.
+    function getWedgePoint(angle) {
+        return {
+            x: towedGear.x + radius * Math.cos(angle),
+            y: towedGear.y + radius * Math.sin(angle)
+        };
+    }
+
     const { landingGear } = part.userData;
     if (!landingGear || part.userData.maxSteerAngle === maxSteerAngle)
         return;
@@ -356,30 +357,17 @@ export function setMaxSteerAngle(part, maxSteerAngle) {
     const radius = STEER_WEDGE_FRACTION * wheelbase;
     const heading = Math.atan2(towedGear.y - mainGear.y, towedGear.x - mainGear.x);
     const maxSteerRadians = THREE.MathUtils.degToRad(maxSteerAngle);
-    const segmentCount = Math.ceil(
-        CIRCLE_SEGMENT_COUNT * maxSteerRadians / Math.PI);
-    const segments = [];
-    let previousPoint = towedGear;
-    for (let segmentIndex = 0; segmentIndex <= segmentCount; segmentIndex++) {
-        const angle = heading
-            + maxSteerRadians * (2 * segmentIndex / segmentCount - 1);
-        const arcPoint = {
-            x: towedGear.x + radius * Math.cos(angle),
-            y: towedGear.y + radius * Math.sin(angle)
-        };
-        segments.push(
-            previousPoint.x, previousPoint.y, z, arcPoint.x, arcPoint.y, z);
-        previousPoint = arcPoint;
-    }
-    segments.push(
-        previousPoint.x, previousPoint.y, z, towedGear.x, towedGear.y, z);
+    const startAngle = heading - maxSteerRadians;
+    const start = getWedgePoint(startAngle);
+    const end = getWedgePoint(heading + maxSteerRadians);
+    const segments = [towedGear.x, towedGear.y, z, start.x, start.y, z];
+    pushArc(segments, towedGear, radius, startAngle, 2 * maxSteerRadians, z);
+    segments.push(end.x, end.y, z, towedGear.x, towedGear.y, z);
     const edges = new THREE.LineSegments(createGeometry(segments), lines.material);
     edges.renderOrder = lines.renderOrder;
+    const labelPoint = getWedgePoint(heading);
     wedge.add(edges, createLabel(
-        `±${maxSteerAngle}°`,
-        towedGear.x + radius * Math.cos(heading),
-        towedGear.y + radius * Math.sin(heading),
-        z));
+        `±${maxSteerAngle}°`, labelPoint.x, labelPoint.y, z));
 }
 
 function disposeOverlay(overlay) {

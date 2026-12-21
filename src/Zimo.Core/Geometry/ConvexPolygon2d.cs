@@ -71,12 +71,9 @@ public readonly record struct ConvexPolygon2d
                         "Not strictly convex and counterclockwise.",
                         nameof(vertices));
 
-            var edgeLength = double.Hypot(
-                edgeEnd.X - edgeStart.X,
-                edgeEnd.Y - edgeStart.Y);
-            normals.Add(new(
-                (edgeEnd.Y - edgeStart.Y) / edgeLength,
-                (edgeStart.X - edgeEnd.X) / edgeLength));
+            var edge = edgeEnd - edgeStart;
+            normals.Add(
+                new Point2d(edge.Y, -edge.X) / double.Hypot(edge.X, edge.Y));
         }
 
         Vertices = [.. vertices];
@@ -165,31 +162,23 @@ public readonly record struct ConvexPolygon2d
             var nextVertex = hull[(edgeIndex + 2) % vertexCount];
 
             // Parametric intersection of the two extended neighbor edges.
-            var previousEdgeX = edgeStart.X - previousVertex.X;
-            var previousEdgeY = edgeStart.Y - previousVertex.Y;
-            var reversedNextEdgeX = edgeEnd.X - nextVertex.X;
-            var reversedNextEdgeY = edgeEnd.Y - nextVertex.Y;
-            var edgeX = edgeEnd.X - edgeStart.X;
-            var edgeY = edgeEnd.Y - edgeStart.Y;
-            var denominator = previousEdgeX * reversedNextEdgeY
-                - previousEdgeY * reversedNextEdgeX;
-            var startExtension = (edgeX * reversedNextEdgeY
-                - edgeY * reversedNextEdgeX) / denominator;
-            var endExtension = (edgeX * previousEdgeY
-                - edgeY * previousEdgeX) / denominator;
+            var previousEdge = edgeStart - previousVertex;
+            var reversedNextEdge = edgeEnd - nextVertex;
+            var edge = edgeEnd - edgeStart;
+            var denominator = Point2d.Cross(previousEdge, reversedNextEdge);
+            var startExtension
+                = Point2d.Cross(edge, reversedNextEdge) / denominator;
+            var endExtension = Point2d.Cross(edge, previousEdge) / denominator;
 
             // Rejects intersections that do not extend beyond both edge endpoints.
             if (startExtension is not > 0 || endExtension is not > 0)
                 return (double.MaxValue, default);
 
             // Computes the area of the triangle formed by the removed edge and apex.
-            var parallelogramArea
-                = Math.Abs(previousEdgeX * edgeY - previousEdgeY * edgeX);
+            var parallelogramArea = Math.Abs(Point2d.Cross(previousEdge, edge));
             return (
                 startExtension * parallelogramArea / 2,
-                new(
-                    edgeStart.X + startExtension * previousEdgeX,
-                    edgeStart.Y + startExtension * previousEdgeY));
+                edgeStart + startExtension * previousEdge);
         }
 
         // Computes a counterclockwise convex hull using Andrew's monotone chain.
@@ -259,11 +248,10 @@ public readonly record struct ConvexPolygon2d
             // excluding nearly collinear points.
             static bool TurnsLeft(Point2d origin, Point2d a, Point2d b)
             {
-                var (deltaAX, deltaAY) = (a.X - origin.X, a.Y - origin.Y);
-                var (deltaBX, deltaBY) = (b.X - origin.X, b.Y - origin.Y);
-                return Point2d.Cross(origin, a, b) > MinTurnSine * Math.Sqrt(
-                    (deltaAX * deltaAX + deltaAY * deltaAY)
-                        * (deltaBX * deltaBX + deltaBY * deltaBY));
+                var deltaA = a - origin;
+                var deltaB = b - origin;
+                return Point2d.Cross(deltaA, deltaB) > MinTurnSine * Math.Sqrt(
+                    Point2d.Dot(deltaA, deltaA) * Point2d.Dot(deltaB, deltaB));
             }
         }
     }
@@ -293,16 +281,12 @@ public readonly record struct ConvexPolygon2d
                 normals[edgeIndex],
                 placedOtherVertices))
                 return false;
-        var (cosine, sine) = (otherPose.CosTheta, otherPose.SinTheta);
         for (var edgeIndex = 0; edgeIndex < otherVertices.Length; edgeIndex++)
-        {
-            var (x, y) = otherNormals[edgeIndex];
             if (IsSeparating(
                 placedOtherVertices[edgeIndex],
-                new(cosine * x - sine * y, sine * x + cosine * y),
+                otherPose.TransformDirection(otherNormals[edgeIndex]),
                 vertices))
                 return false;
-        }
         return true;
 
         // Tests whether all vertices lie strictly on the outward side of the edge.
@@ -312,12 +296,8 @@ public readonly record struct ConvexPolygon2d
             ReadOnlySpan<Point2d> vertices)
         {
             foreach (var vertex in vertices)
-            {
-                var distance = normal.X * (vertex.X - edgeStart.X)
-                    + normal.Y * (vertex.Y - edgeStart.Y);
-                if (distance <= 0)
+                if (Point2d.Dot(normal, vertex - edgeStart) <= 0)
                     return false;
-            }
             return true;
         }
     }

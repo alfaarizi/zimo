@@ -22,6 +22,7 @@ import {
     storeCollider
 } from './models.js';
 import { createPicker } from './picking.js';
+import { selectByKey } from './selection.js';
 
 // pixels squared
 const CLICK_TOLERANCE_SQUARED = 16;
@@ -656,19 +657,8 @@ function createViewport() {
     }
 
     function onKeyDown(event) {
-        switch (event.key) {
-            case 'Escape':
-                invoke('Select', [], 'Replace', null);
-                break;
-            case 'a':
-            case 'A':
-                if (!event.ctrlKey && !event.metaKey)
-                    return;
-                invoke('SelectAll');
-                break;
-            default: return;
-        }
-        event.preventDefault();
+        if (selectByKey(event, invoke))
+            event.preventDefault();
     }
 
     function dispose() {

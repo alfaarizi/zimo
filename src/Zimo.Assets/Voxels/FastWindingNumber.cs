@@ -67,15 +67,17 @@ internal sealed class FastWindingNumber
         // grouping triangles by cube when sorted.
         static long ComputeCubeKey(Point3d point)
         {
-            const long Offset = 1 << 20;
-            const long Mask = (1 << 21) - 1;
-            var cubeX
-                = ((long)Math.Floor(point.X / ClusterCubeSize) + Offset) & Mask;
-            var cubeY
-                = ((long)Math.Floor(point.Y / ClusterCubeSize) + Offset) & Mask;
-            var cubeZ
-                = ((long)Math.Floor(point.Z / ClusterCubeSize) + Offset) & Mask;
-            return (cubeZ << 42) | (cubeY << 21) | cubeX;
+            const int CubeIndexBitCount = 21;
+            const long Offset = 1L << (CubeIndexBitCount - 1);
+            const long Mask = (1L << CubeIndexBitCount) - 1;
+            var cubeKey = 0L;
+            for (var axis = Axis3d.X; axis <= Axis3d.Z; axis++)
+            {
+                var cubeIndex = (long)Math.Floor(point[axis] / ClusterCubeSize);
+                cubeKey |= ((cubeIndex + Offset) & Mask)
+                    << (CubeIndexBitCount * (int)axis);
+            }
+            return cubeKey;
         }
 
         // Computes the area-weighted center, summed area normal, and enclosing radius.
@@ -94,7 +96,7 @@ internal sealed class FastWindingNumber
                 var triangleAreaNormal = triangle.ComputeAreaNormal();
                 var area = triangleAreaNormal.Length();
                 areaNormal += triangleAreaNormal;
-                center += area * (triangle.A + triangle.B + triangle.C) / 3;
+                center += area * triangle.ComputeCentroid();
                 totalArea += area;
             }
 

@@ -42,15 +42,9 @@ public sealed class Scene
 
     public void SetBox(string id, Aabb2d box, VisualStyle? style = null)
     {
-        var halfLength = (box.Max.X - box.Min.X) * 0.5;
-        var halfWidth = (box.Max.Y - box.Min.Y) * 0.5;
-        SetBox(
-            id,
-            new Obb2d(
-                new(box.Min.X + halfLength, box.Min.Y + halfWidth, 0),
-                halfLength,
-                halfWidth),
-            style);
+        var halfExtent = 0.5 * (box.Max - box.Min);
+        var (x, y) = box.Min + halfExtent;
+        SetBox(id, new Obb2d(new(x, y, 0), halfExtent.X, halfExtent.Y), style);
     }
 
     /// <summary>Sets the boxes, then applies the rules once.</summary>

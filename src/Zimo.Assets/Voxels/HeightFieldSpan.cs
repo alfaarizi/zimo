@@ -9,9 +9,9 @@ internal readonly record struct HeightFieldSpan(
     int LayerStart,
     int LayerEnd)
 {
-    /// <summary>Tests whether the span covers a layer range.</summary>
-    public bool Contains(int layerStart, int layerEnd)
-        => LayerStart <= layerStart && LayerEnd >= layerEnd;
+    /// <summary>Tests whether the span covers <paramref name="other"/>.</summary>
+    public bool Contains(HeightFieldSpan other)
+        => LayerStart <= other.LayerStart && LayerEnd >= other.LayerEnd;
 
     public bool IsEmpty
         => LayerStart >= LayerEnd;

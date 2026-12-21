@@ -38,12 +38,9 @@ public readonly record struct Cylinder3d
         if (TopHeight < other.BottomHeight || other.TopHeight < BottomHeight)
             return false;
 
-        // Computes circle overlap directly.
-        // calling Circle2d.Intersects was slower.
-        var (x, y) = otherPose.TransformPoint(other.Footprint.Center);
-        var deltaX = x - Footprint.Center.X;
-        var deltaY = y - Footprint.Center.Y;
-        var radiusSum = Footprint.Radius + other.Footprint.Radius;
-        return deltaX * deltaX + deltaY * deltaY <= radiusSum * radiusSum;
+        return Footprint.Intersects(other.Footprint with
+        {
+            Center = otherPose.TransformPoint(other.Footprint.Center)
+        });
     }
 }

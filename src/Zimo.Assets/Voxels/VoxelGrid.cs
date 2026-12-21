@@ -58,6 +58,14 @@ internal readonly record struct VoxelGrid(
     public int GetCellIndex(int cellX, int cellY)
         => cellY * CellCountX + cellX;
 
+    /// <summary>Returns the cell at a row-major index.</summary>
+    /// <remarks>Based on Nav2's Costmap2D::indexToCells.</remarks>
+    public Point2i GetCell(int cellIndex)
+    {
+        var (cellY, cellX) = Math.DivRem(cellIndex, CellCountX);
+        return new(cellX, cellY);
+    }
+
     /// <summary>Returns the X index of a world coordinate in meters.</summary>
     public int GetCellX(double x)
         => GetGridIndex(x, Origin.X);
@@ -78,13 +86,11 @@ internal readonly record struct VoxelGrid(
 
     /// <summary>Returns the center of a cell in world coordinates, in meters.</summary>
     public Point2d GetCellCenter(int cellX, int cellY)
-        => new(
-            Origin.X + (cellX + 0.5) * CellSize,
-            Origin.Y + (cellY + 0.5) * CellSize);
+        => IndexToWorld(new(cellX + 0.5, cellY + 0.5));
 
     /// <summary>Converts a point from index space to meters.</summary>
     public Point2d IndexToWorld(Point2d point)
-        => new(Origin.X + point.X * CellSize, Origin.Y + point.Y * CellSize);
+        => Origin + CellSize * point;
 
     /// <summary>
     /// Counts the cells whose centers lie inside a footprint in index space.

@@ -43,11 +43,11 @@ public readonly record struct Obb2d
     {
         var absSinTheta = Math.Abs(Pose.SinTheta);
         var absCosTheta = Math.Abs(Pose.CosTheta);
-        var halfExtentX = absCosTheta * HalfLength + absSinTheta * HalfWidth;
-        var halfExtentY = absSinTheta * HalfLength + absCosTheta * HalfWidth;
-        return new(
-            new(Pose.X - halfExtentX, Pose.Y - halfExtentY),
-            new(Pose.X + halfExtentX, Pose.Y + halfExtentY));
+        var center = new Point2d(Pose.X, Pose.Y);
+        var halfExtent = new Point2d(
+            absCosTheta * HalfLength + absSinTheta * HalfWidth,
+            absSinTheta * HalfLength + absCosTheta * HalfWidth);
+        return new(center - halfExtent, center + halfExtent);
     }
 
     /// <summary>

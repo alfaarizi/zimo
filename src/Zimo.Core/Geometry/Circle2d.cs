@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Zimo.Core.Numerics;
 
 namespace Zimo.Core.Geometry;
@@ -14,12 +15,12 @@ public readonly record struct Circle2d(Point2d Center, double Radius)
     /// <summary>
     /// Tests whether the circle overlaps or touches <paramref name="other"/>.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Intersects(Circle2d other)
     {
-        var deltaX = other.Center.X - Center.X;
-        var deltaY = other.Center.Y - Center.Y;
+        var delta = other.Center - Center;
         var radiusSum = Radius + other.Radius;
-        return deltaX * deltaX + deltaY * deltaY <= radiusSum * radiusSum;
+        return Point2d.Dot(delta, delta) <= radiusSum * radiusSum;
     }
 
     /// <summary>Computes the minimum enclosing circle of a set of points.</summary>
@@ -66,18 +67,16 @@ public readonly record struct Circle2d(Point2d Center, double Radius)
 
         static Circle2d CreateFromDiameter(Point2d a, Point2d b)
         {
-            var center = new Point2d((a.X + b.X) / 2, (a.Y + b.Y) / 2);
+            var center = (a + b) / 2;
             return new(center, Point2d.Distance(center, a));
         }
 
         // Uses the farthest pair as the diameter when the three points are collinear.
         static Circle2d CreateCircumcircle(Point2d a, Point2d b, Point2d c)
         {
-            var abX = b.X - a.X;
-            var abY = b.Y - a.Y;
-            var acX = c.X - a.X;
-            var acY = c.Y - a.Y;
-            var denominator = 2 * (abX * acY - abY * acX);
+            var ab = b - a;
+            var ac = c - a;
+            var denominator = 2 * Point2d.Cross(ab, ac);
             if (denominator == 0)
             {
                 var abCircle = CreateFromDiameter(a, b);
@@ -88,11 +87,11 @@ public readonly record struct Circle2d(Point2d Center, double Radius)
                     : acCircle.Radius >= bcCircle.Radius ? acCircle : bcCircle;
             }
 
-            var abSquared = abX * abX + abY * abY;
-            var acSquared = acX * acX + acY * acY;
-            var center = new Point2d(
-                a.X + (acY * abSquared - abY * acSquared) / denominator,
-                a.Y + (abX * acSquared - acX * abSquared) / denominator);
+            var abSquared = Point2d.Dot(ab, ab);
+            var acSquared = Point2d.Dot(ac, ac);
+            var center = a + new Point2d(
+                ac.Y * abSquared - ab.Y * acSquared,
+                ab.X * acSquared - ac.X * abSquared) / denominator;
             return new(center, Point2d.Distance(center, a));
         }
     }

@@ -1,7 +1,13 @@
+using System.Runtime.CompilerServices;
+
 namespace Zimo.Core.Numerics;
 
 /// <summary>Represents a point in 3D space.</summary>
-/// <remarks>Also represents a 3D vector, as .NET's Vector3 does.</remarks>
+/// <remarks>
+/// Also represents a 3D vector, as .NET's Vector3 does. Arithmetic is
+/// aggressively inlined, as in Unity.Mathematics, for hot loops compiled ahead
+/// of time.
+/// </remarks>
 public readonly record struct Point3d(double X, double Y, double Z)
 {
     public double this[Axis3d axis]
@@ -12,21 +18,27 @@ public readonly record struct Point3d(double X, double Y, double Z)
             _ => Z
         };
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Point3d operator +(Point3d a, Point3d b)
         => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Point3d operator -(Point3d a, Point3d b)
         => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Point3d operator *(double scale, Point3d point)
         => new(scale * point.X, scale * point.Y, scale * point.Z);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Point3d operator /(Point3d point, double divisor)
         => new(point.X / divisor, point.Y / divisor, point.Z / divisor);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double Dot(Point3d a, Point3d b)
         => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Point3d Cross(Point3d a, Point3d b)
         => new(
             a.Y * b.Z - a.Z * b.Y,

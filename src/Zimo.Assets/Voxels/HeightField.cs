@@ -52,12 +52,11 @@ internal sealed class HeightField
 
     /// <summary>
     /// Tests whether each grid cell with a center inside the index-space footprint
-    /// has a span covering the full layer range.
+    /// has a span covering <paramref name="layers"/>.
     /// </summary>
     internal bool ContainsPrism(
         ReadOnlySpan<Point2d> footprint,
-        int layerStart,
-        int layerEnd)
+        HeightFieldSpan layers)
     {
         var grid = Grid;
         var (cellYStart, cellYEnd) = grid.GetCellYRangeInside(footprint);
@@ -66,14 +65,12 @@ internal sealed class HeightField
             var (cellXStart, cellXEnd) = grid.GetCellXRangeInside(footprint, cellY);
             for (var cellX = cellXStart; cellX < cellXEnd; cellX++)
             {
-                var cellIndex = grid.GetCellIndex(cellX, cellY);
-                var isCovered = false;
-                for (
-                    var spanIndex = _firstSpanIndices[cellIndex];
-                    spanIndex < _firstSpanIndices[cellIndex + 1] && !isCovered;
-                    spanIndex++)
-                    isCovered = _spans[spanIndex].Contains(layerStart, layerEnd);
-                if (!isCovered)
+                var spans = GetSpans(grid.GetCellIndex(cellX, cellY));
+                var spanIndex = 0;
+                while (spanIndex < spans.Length
+                    && !spans[spanIndex].Contains(layers))
+                    spanIndex++;
+                if (spanIndex == spans.Length)
                     return false;
             }
         }
@@ -127,17 +124,14 @@ internal sealed class HeightField
             triangleIndex++)
         {
             var triangle = mesh.GetTriangle(triangleIndex);
-            var (a, b, c) = triangle;
-            var (triangleMinX, triangleMaxX) = ComputeMinMax(a.X, b.X, c.X);
-            var (triangleMinY, triangleMaxY) = ComputeMinMax(a.Y, b.Y, c.Y);
-            var firstCellX = grid.GetCellX(triangleMinX);
-            var lastCellX = grid.GetCellX(triangleMaxX);
+            (remainingPolygon[0], remainingPolygon[1], remainingPolygon[2])
+                = triangle;
+            var remainingVertexCount = 3;
+            var (triangleMinY, triangleMaxY) = Point3d.ComputeMinMax(
+                remainingPolygon[..remainingVertexCount],
+                Axis3d.Y);
             var firstCellY = grid.GetCellY(triangleMinY);
             var lastCellY = grid.GetCellY(triangleMaxY);
-            remainingPolygon[0] = a;
-            remainingPolygon[1] = b;
-            remainingPolygon[2] = c;
-            var remainingVertexCount = 3;
 
             for (var cellY = firstCellY; cellY <= lastCellY; cellY++)
             {
@@ -242,8 +236,7 @@ internal sealed class HeightField
         while (pendingGapIndices.TryDequeue(out var gapIndex))
         {
             var cellIndex = gapCellIndices[gapIndex];
-            var cellX = cellIndex % grid.CellCountX;
-            var cellY = cellIndex / grid.CellCountX;
+            var (cellX, cellY) = grid.GetCell(cellIndex);
             if (cellX > 0)
                 SpreadOutside(cellIndex - 1, gapIndex);
             if (cellX < grid.CellCountX - 1)
@@ -305,9 +298,8 @@ internal sealed class HeightField
                     windingNumber ??= new(mesh);
                     var gapTopHeight = grid.GetLayerBottomHeight(span.LayerStart);
                     var middleHeight = (gapBottomHeight + gapTopHeight) / 2;
-                    var (centerX, centerY) = grid.GetCellCenter(
-                        cellIndex % grid.CellCountX,
-                        cellIndex / grid.CellCountX);
+                    var (cellX, cellY) = grid.GetCell(cellIndex);
+                    var (centerX, centerY) = grid.GetCellCenter(cellX, cellY);
                     isFilled = Math.Abs(windingNumber.Compute(
                         new(centerX, centerY, middleHeight)))
                         >= MinInsideWinding;
@@ -374,14 +366,6 @@ internal sealed class HeightField
                 }
             }
         }
-
-        // Uses native min and max instructions, assuming non-NaN coordinates.
-        static (double Min, double Max) ComputeMinMax(
-            double a,
-            double b,
-            double c)
-            => (double.MinNative(a, double.MinNative(b, c)),
-                double.MaxNative(a, double.MaxNative(b, c)));
 
         // Splits a polygon at an axis-aligned plane, including boundary vertices
         // on both sides. Based on Recast's dividePoly.

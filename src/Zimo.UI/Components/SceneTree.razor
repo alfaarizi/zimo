@@ -2,6 +2,7 @@
 @using Zimo.UI.Selection
 @using Zimo.UI.Visibility
 @using Zimo.Visualization
+@inherits SelectionComponentBase
 @inject IJSRuntime JS
 @inject LocalStorage Storage
 @implements IDisposable
@@ -20,12 +21,6 @@
 @code {
     [Parameter, EditorRequired]
     public Scene Scene { get; set; } = null!;
-
-    [Parameter, EditorRequired]
-    public SelectionModel Selection { get; set; } = null!;
-
-    [Parameter]
-    public EventCallback SelectionChanged { get; set; }
 
     [Parameter, EditorRequired]
     public VisibilityModel Visibility { get; set; } = null!;
@@ -98,25 +93,6 @@
             if (_lastRevealedId is not null)
                 _tree.InvokeVoid("scrollIntoView", _lastRevealedId);
         }
-    }
-
-    [JSInvokable]
-    public Task Select(
-        string[] ids,
-        SelectionOperation operation,
-        string? activeId)
-        => Commit(Selection.Select(ids, operation, activeId));
-
-    [JSInvokable]
-    public Task SelectAll()
-        => Commit(Selection.SelectAll());
-
-    private Task Commit(bool isChanged)
-    {
-        if (!isChanged)
-            return Task.CompletedTask;
-        StateHasChanged();
-        return SelectionChanged.InvokeAsync();
     }
 
     [JSInvokable]

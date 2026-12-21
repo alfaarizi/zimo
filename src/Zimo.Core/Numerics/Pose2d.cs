@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 
 namespace Zimo.Core.Numerics;
@@ -48,11 +49,18 @@ public readonly record struct Pose2d
 
     /// <summary>Transforms a point from local to world coordinates.</summary>
     public Point2d TransformPoint(Point2d point)
-    {
-        return new(
-            X + CosTheta * point.X - SinTheta * point.Y,
-            Y + SinTheta * point.X + CosTheta * point.Y);
-    }
+        => new Point2d(X, Y) + TransformDirection(point);
+
+    /// <summary>
+    /// Transforms a direction from local to world coordinates, rotating it
+    /// without translating it.
+    /// </summary>
+    /// <remarks>Based on Unity's Transform.TransformDirection.</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Point2d TransformDirection(Point2d direction)
+        => new(
+            CosTheta * direction.X - SinTheta * direction.Y,
+            SinTheta * direction.X + CosTheta * direction.Y);
 
     /// <summary>Transforms a point from world to local coordinates.</summary>
     /// <remarks>Based on Unity's Transform.InverseTransformPoint.</remarks>
