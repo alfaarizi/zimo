@@ -111,7 +111,7 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
     }
 
     function bearing({ x, y }) {
-        return Math.atan2(pivot.y - y, x - pivot.x);
+        return Math.atan2(y - pivot.y, x - pivot.x);
     }
 
     function onPointerDown(event) {

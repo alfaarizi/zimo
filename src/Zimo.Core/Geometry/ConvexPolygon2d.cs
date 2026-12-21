@@ -299,7 +299,7 @@ public readonly record struct ConvexPolygon2d
             var (x, y) = otherNormals[edgeIndex];
             if (IsSeparating(
                 placedOtherVertices[edgeIndex],
-                new(cosine * x + sine * y, -sine * x + cosine * y),
+                new(cosine * x - sine * y, sine * x + cosine * y),
                 vertices))
                 return false;
         }

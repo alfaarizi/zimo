@@ -27,19 +27,20 @@ import { createPicker } from './picking.js';
 const CLICK_TOLERANCE_SQUARED = 16;
 
 // The storage key of the view, the camera's position, then its target.
-const VIEW_KEY = 'zimo.view';
+// Versioned, as views saved in the old -Z-up frame would look from below.
+const VIEW_KEY = 'zimo.view.v2';
 
 // The radius, in meters, of the ground first in view.
 const HOME_RADIUS = 28;
 
 // Toward the key light, as the Starlight viewer places it.
-const KEY_LIGHT_DIRECTION = new THREE.Vector3(0.48, 0.36, -1).normalize();
+const KEY_LIGHT_DIRECTION = new THREE.Vector3(0.48, -0.36, 1).normalize();
 
 // The ground's color, the background, shadowed on top as the Starlight
 // viewer's floor is, and ruled in its grid's colors every 5 m, then, where
 // those cells shrink under 20 px, every 50, 500 and so on, to the horizon.
 const GROUND_FRAGMENT = `
-    float shade = cameraPosition.z < 0.0 ? 1.0 - getShadowMask() : 0.0;
+    float shade = cameraPosition.z > 0.0 ? 1.0 - getShadowMask() : 0.0;
     vec3 ground = color * (1.0 - opacity * shade);
     vec2 dx = dFdx(vGround), dy = dFdy(vGround);
     vec2 pixel = sqrt(dx * dx + dy * dy);
@@ -83,7 +84,7 @@ function createViewport() {
     scene.background = new THREE.Color(0x2b3440);
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
-    camera.up.set(0, 0, -1);
+    camera.up.set(0, 0, 1);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     // Capped at 1.5, as the Starlight viewer does, past which pixels cost more
@@ -116,11 +117,11 @@ function createViewport() {
     keyLight.shadow.mapSize.setScalar(2048);
 
     // The fill, a neutral room's light, as glTF viewers use, without which
-    // metals are black. Turned -Z up, as bright as Starlight's sky fill.
+    // metals are black. Turned Z up, as bright as Starlight's sky fill.
     const roomScene = new RoomEnvironment();
     const environmentGenerator = new THREE.PMREMGenerator(renderer);
     scene.environment = environmentGenerator.fromScene(roomScene, 0.04).texture;
-    scene.environmentRotation.x = -Math.PI / 2;
+    scene.environmentRotation.x = Math.PI / 2;
     scene.environmentIntensity = 0.15;
     environmentGenerator.dispose();
     roomScene.dispose();
@@ -153,12 +154,11 @@ function createViewport() {
     const axisLength = 3;
     const axes = new THREE.AxesHelper(axisLength);
     axes.renderOrder = -1;
-    axes.scale.z = -1;
 
     // Just past each axis' tip.
-    for (const [axisIndex, axisName] of ['+X', '+Y', '-Z'].entries()) {
-        const label = createLabel(axisName);
-        label.element.classList.add(`${'xyz'[axisIndex]}-axis`);
+    for (const [axisIndex, axisName] of ['x', 'y', 'z'].entries()) {
+        const label = createLabel(`+${axisName.toUpperCase()}`);
+        label.element.classList.add(`${axisName}-axis`);
         label.position.setComponent(axisIndex, axisLength * 1.1);
         axes.add(label);
     }
@@ -270,13 +270,13 @@ function createViewport() {
     // The view as last left, if readable, else the home view.
     function restoreView() {
         // Frames the ground within HOME_RADIUS of the origin, +X to the right and
-        // +Y toward the viewer, looking down as steeply as the Starlight viewer.
+        // +Y away from the viewer, looking down as steeply as the Starlight viewer.
         function frameHome() {
             const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
             const fit = Math.min(
                 halfFov, Math.atan(Math.tan(halfFov) * camera.aspect));
             camera.position
-                .set(0, 1, -0.8)
+                .set(0, -1, 0.8)
                 .setLength(HOME_RADIUS / Math.sin(fit));
             controls.update();
         }
@@ -342,10 +342,10 @@ function createViewport() {
         function placeLabel(label, modelHeight, isCollider = false) {
             label.visible = modelHeight === undefined || !isCollider;
             if (modelHeight === undefined) {
-                label.position.set(0.5, -0.5, 0);
+                label.position.set(0.5, 0.5, 0);
                 label.center.set(0, 1);
             } else {
-                label.position.set(0, 0, -modelHeight);
+                label.position.set(0, 0, modelHeight);
                 label.center.set(0.5, 1);
             }
         }
@@ -404,7 +404,7 @@ function createViewport() {
                 material.visible = !model.visible;
                 placeLabel(
                     label,
-                    model.visible ? size.z / 2 - center.z : undefined,
+                    model.visible ? center.z + size.z / 2 : undefined,
                     isCollider);
                 if (!model.visible)
                     return;
@@ -415,8 +415,8 @@ function createViewport() {
                     setMaxSteerAngle(model, userData.maxSteerAngle);
                 }
 
-                const scaleX = 1 / (2 * box.halfWidth);
-                const scaleY = 1 / (2 * box.halfLength);
+                const scaleX = 1 / (2 * box.halfLength);
+                const scaleY = 1 / (2 * box.halfWidth);
                 model.matrix.set(
                     scaleX, 0, 0, -scaleX * center.x,
                     0, scaleY, 0, -scaleY * center.y,
@@ -511,8 +511,8 @@ function createViewport() {
             const width = 2 * halfWidth;
 
             object.matrix.set(
-                pose.cosTheta * width, pose.sinTheta * length, 0, pose.x,
-                -pose.sinTheta * width, pose.cosTheta * length, 0, pose.y,
+                pose.cosTheta * length, -pose.sinTheta * width, 0, pose.x,
+                pose.sinTheta * length, pose.cosTheta * width, 0, pose.y,
                 0, 0, 1, 0,
                 0, 0, 0, 1);
 

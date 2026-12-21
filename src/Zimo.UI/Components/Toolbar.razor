@@ -139,27 +139,27 @@
         await Select(ids);
 
         // In rows along +X, as many as the square root of their count rounded
-        // up, each column as wide and each row as long as its largest, 1 m
+        // up, each column as long and each row as wide as its largest, 1 m
         // apart, centered where their files place them, so one alone stays put.
         static IEnumerable<ImportedModel> Arrange(ImportedModel[] models)
         {
             var rowCount = (int)Math.Ceiling(Math.Sqrt(models.Length));
             var columnCount = (models.Length + rowCount - 1) / rowCount;
-            var columnWidths = new double[columnCount];
-            var rowLengths = new double[rowCount];
+            var columnLengths = new double[columnCount];
+            var rowWidths = new double[rowCount];
             for (var modelIndex = 0; modelIndex < models.Length; modelIndex++)
             {
                 var (rowIndex, columnIndex) = Math.DivRem(modelIndex, columnCount);
-                columnWidths[columnIndex] = Math.Max(
-                    columnWidths[columnIndex],
-                    2 * models[modelIndex].HalfWidth);
-                rowLengths[rowIndex] = Math.Max(
-                    rowLengths[rowIndex],
+                columnLengths[columnIndex] = Math.Max(
+                    columnLengths[columnIndex],
                     2 * models[modelIndex].HalfLength);
+                rowWidths[rowIndex] = Math.Max(
+                    rowWidths[rowIndex],
+                    2 * models[modelIndex].HalfWidth);
             }
 
-            var columnCenterXs = CenterSpans(columnWidths);
-            var rowCenterYs = CenterSpans(rowLengths);
+            var columnCenterXs = CenterSpans(columnLengths);
+            var rowCenterYs = CenterSpans(rowWidths);
             var centerX = models.Average(model => model.X);
             var centerY = models.Average(model => model.Y);
             return models.Select((model, modelIndex) => model with

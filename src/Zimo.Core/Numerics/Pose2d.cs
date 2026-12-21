@@ -4,8 +4,8 @@ namespace Zimo.Core.Numerics;
 
 /// <summary>Represents a pose in 2D space.</summary>
 /// <remarks>
-/// Theta is measured in radians, positive counterclockwise from above in the
-/// scene's -Z-up frame (+X toward -Y).
+/// Theta is measured in radians, positive counterclockwise seen from +Z, from
+/// +X toward +Y.
 /// </remarks>
 public readonly record struct Pose2d
 {
@@ -50,8 +50,8 @@ public readonly record struct Pose2d
     public Point2d TransformPoint(Point2d point)
     {
         return new(
-            X + CosTheta * point.X + SinTheta * point.Y,
-            Y - SinTheta * point.X + CosTheta * point.Y);
+            X + CosTheta * point.X - SinTheta * point.Y,
+            Y + SinTheta * point.X + CosTheta * point.Y);
     }
 
     /// <summary>Transforms a point from world to local coordinates.</summary>
@@ -61,8 +61,8 @@ public readonly record struct Pose2d
         var deltaX = point.X - X;
         var deltaY = point.Y - Y;
         return new(
-            CosTheta * deltaX - SinTheta * deltaY,
-            SinTheta * deltaX + CosTheta * deltaY);
+            CosTheta * deltaX + SinTheta * deltaY,
+            -SinTheta * deltaX + CosTheta * deltaY);
     }
 
     /// <summary>Transforms a pose from world to local coordinates.</summary>

@@ -112,22 +112,35 @@ public sealed class ConvexPrismDecomposer
                     continue;
                 }
 
+                var (splitAxis, splitIndex) = bins.FindBestSplit(occupiedBounds);
                 var (lowerBounds, upperBounds)
-                    = bins.FindBestSplit(occupiedBounds);
+                    = occupiedBounds.Split(splitAxis, splitIndex);
 
-                // Clips spans to both halves in one pass, writing the upper half in
-                // place and moving the lower half afterward.
+                // Partitions spans at the split plane in one pass, writing upper spans
+                // in place and appending lower spans before compacting them.
+                // Spans are already clipped to the parent bounds.
                 if (pendingSpans.Length < 2 * spanEnd - spanStart)
                     Array.Resize(ref pendingSpans, 2 * (2 * spanEnd - spanStart));
                 var upperSpanEnd = spanStart;
                 var lowerSpanEnd = spanEnd;
                 for (var spanIndex = spanStart; spanIndex < spanEnd; spanIndex++)
                 {
-                    var span = pendingSpans[spanIndex];
-                    if (lowerBounds.TryClip(span, out var clipped))
-                        pendingSpans[lowerSpanEnd++] = clipped;
-                    if (upperBounds.TryClip(span, out clipped))
-                        pendingSpans[upperSpanEnd++] = clipped;
+                    var (cell, span) = pendingSpans[spanIndex];
+                    var (lowerSpan, upperSpan) = (span, span);
+                    if (splitAxis == Axis3d.Z)
+                    {
+                        lowerSpan = span.Intersect(span.LayerStart, splitIndex);
+                        upperSpan = span.Intersect(splitIndex, span.LayerEnd);
+                    }
+                    else if ((splitAxis == Axis3d.X ? cell.X : cell.Y) < splitIndex)
+                        upperSpan = default;
+                    else
+                        lowerSpan = default;
+
+                    if (!lowerSpan.IsEmpty)
+                        pendingSpans[lowerSpanEnd++] = (cell, lowerSpan);
+                    if (!upperSpan.IsEmpty)
+                        pendingSpans[upperSpanEnd++] = (cell, upperSpan);
                 }
                 pendingSpans.AsSpan(spanEnd..lowerSpanEnd)
                     .CopyTo(pendingSpans.AsSpan(upperSpanEnd));
@@ -337,20 +350,6 @@ file readonly record struct VoxelBounds(
             _ => (this with { LayerEnd = splitIndex },
                 this with { LayerStart = splitIndex })
         };
-
-    // Clips a span to the box, returning false if there is no overlap.
-    public bool TryClip(CellSpan cellSpan, out CellSpan clipped)
-    {
-        clipped = cellSpan with
-        {
-            Span = cellSpan.Span.Intersect(LayerStart, LayerEnd)
-        };
-        return cellSpan.Cell.X >= CellXStart
-            && cellSpan.Cell.X < CellXEnd
-            && cellSpan.Cell.Y >= CellYStart
-            && cellSpan.Cell.Y < CellYEnd
-            && !clipped.Span.IsEmpty;
-    }
 }
 
 // Represents a convex prism in index space.
@@ -517,8 +516,7 @@ file sealed class SplitBins
 
     // Finds the axis-aligned split minimizing empty volume in both bounding boxes.
     // Ties favor layers, then Y, then X.
-    public (VoxelBounds Lower, VoxelBounds Upper) FindBestSplit(
-        VoxelBounds bounds)
+    public (Axis3d Axis, int SplitIndex) FindBestSplit(VoxelBounds bounds)
     {
         var leastExcess = double.MaxValue;
         var bestAxis = Axis3d.Z;
@@ -547,7 +545,7 @@ file sealed class SplitBins
                         = (excess, axis, start + splitOffset);
             }
         }
-        return bounds.Split(bestAxis, bestSplitIndex);
+        return (bestAxis, bestSplitIndex);
 
         // Counts the empty voxels in the bounding box of each prefix or suffix
         // of bins.
@@ -587,7 +585,9 @@ file sealed class SplitBins
         }
     }
 
-    // Stores the occupied voxel count and bounds of a one-voxel-thick slice.
+    // Stores a slice's voxel count and the index bounds of its spans on the
+    // other two axes, First then Second in X, Y, Z order, maxima inclusive.
+    // Layer bins bound only the spans that start or end in their layer.
     private record struct Bin(
         long VoxelCount,
         int MinFirstIndex,

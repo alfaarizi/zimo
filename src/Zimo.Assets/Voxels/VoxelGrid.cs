@@ -11,8 +11,8 @@ namespace Zimo.Assets.Voxels;
 /// <param name="LayerCount">The number of vertical layers.</param>
 /// <remarks>
 /// A voxel is one layer of a grid cell. Index space measures in cell units from the
-/// grid origin. Height is measured as -Z, positive upward. Based on Open3D's VoxelGrid,
-/// OpenVDB's index space, and Nav2's Costmap2D.
+/// grid origin. Based on Open3D's VoxelGrid, OpenVDB's index space, and Nav2's
+/// Costmap2D.
 /// </remarks>
 internal readonly record struct VoxelGrid(
     Point2d Origin,
@@ -44,7 +44,7 @@ internal readonly record struct VoxelGrid(
         var padding = (borderCellCount + 0.5) * cellSize;
         return new(
             new(minX - padding, minY - padding),
-            -maxZ - padding,
+            minZ - padding,
             cellSize,
             CountCells(maxX - minX),
             CountCells(maxY - minY),

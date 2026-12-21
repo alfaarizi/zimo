@@ -34,7 +34,7 @@ const fileLoader = new THREE.FileLoader().setResponseType('arraybuffer');
 const STORED_URL_PREFIX = 'ni:///sha-256;';
 // Colliders of stored models are kept too, under this version of how they are
 // built, so a changed build computes them again.
-const COLLIDER_VERSION = 4;
+const COLLIDER_VERSION = 5;
 // A database per store, so adding a store upgrades no database that a tab of
 // an older version holds open, which would wait until that tab closes.
 const DATABASE_NAMES = { models: 'zimo', colliders: 'zimo-colliders' };
@@ -66,7 +66,7 @@ async function transact(mode, operation, storeName = 'models') {
 
 /**
  * The glTF or STL model at url, in its own materials and the scene's axes,
- * -Z up and -Y forward. A way to create copies, their bounds' center and
+ * +Z up and +X forward. A way to create copies, their bounds' center and
  * size, and a way to extract its triangles into new arrays.
  */
 export function load(url) {
@@ -88,7 +88,7 @@ export function load(url) {
         const { scene, scenes } = await gltfLoader.parseAsync(
             modelBytes, THREE.LoaderUtils.extractUrlBase(url));
         const model = scene ?? scenes[0];
-        model.rotation.set(Math.PI / 2, 0, Math.PI);
+        model.rotation.set(Math.PI / 2, Math.PI / 2, 0);
         return model;
     }
 
@@ -209,8 +209,8 @@ export async function importModels(input) {
                 url,
                 x: center.x,
                 y: center.y,
-                halfLength: size.y / 2,
-                halfWidth: size.x / 2
+                halfLength: size.x / 2,
+                halfWidth: size.y / 2
             };
         } catch (error) {
             console.error(`Failed to import ${file.name}.`, error);

@@ -17,12 +17,6 @@ public enum ModelDisplayMode
     /// </summary>
     BoundingCircles = 2,
 
-    /// <summary>Obsolete. Boxes saved with it are dropped on load.</summary>
-    CoveringCircles = 3,
-
-    /// <summary>Obsolete. Boxes saved with it are dropped on load.</summary>
-    InscribedCircles = 4,
-
     /// <summary>
     /// The landing gear on the ground, its track across the main gear, its
     /// wheelbase to the towed gear and how far a tug may turn that gear.

@@ -120,10 +120,10 @@ export function createPicker(camera, canvas) {
             function containsGroundPoint({ pose, halfLength, halfWidth }) {
                 const deltaX = groundPoint.x - pose.x;
                 const deltaY = groundPoint.y - pose.y;
-                return Math.abs(pose.cosTheta * deltaX - pose.sinTheta * deltaY)
-                            <= halfWidth
-                        && Math.abs(pose.sinTheta * deltaX + pose.cosTheta * deltaY)
-                            <= halfLength;
+                return Math.abs(pose.cosTheta * deltaX + pose.sinTheta * deltaY)
+                            <= halfLength
+                        && Math.abs(pose.cosTheta * deltaY - pose.sinTheta * deltaX)
+                            <= halfWidth;
             }
 
             const { box, model, isCollider } = object.userData;

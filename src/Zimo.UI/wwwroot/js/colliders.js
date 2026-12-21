@@ -84,9 +84,7 @@ function createGeometry(positions) {
 function pushPrism(
     edgePositions,
     facePositions,
-    { footprint: { vertices }, bottomHeight, topHeight }) {
-    const bottomZ = -bottomHeight;
-    const topZ = -topHeight;
+    { footprint: { vertices }, bottomHeight: bottomZ, topHeight: topZ }) {
     const [firstVertex] = vertices;
     for (const [vertexIndex, vertex] of vertices.entries()) {
         const nextVertex = vertices[(vertexIndex + 1) % vertices.length];
@@ -128,8 +126,8 @@ export function createLabel(text, x = 0, y = 0, z = 0) {
  * Draws a part of a collider, its shapes parsed from .NET's ColliderShapes
  * JSON, in materials of its own. The Prisms display draws the prisms, the
  * BoundingCircles display its bounding cylinders as circles at their tops, and
- * the LandingGear display the landing gear over the model, labeled. Heights are
- * -z. Lines keep their exact colors, not tone mapped, the same as box lines.
+ * the LandingGear display the landing gear over the model, labeled. Lines keep
+ * their exact colors, not tone mapped, the same as box lines.
  */
 export function createColliderPart(shapes, display) {
     function pushCircle(segments, { center, radius }, z) {
@@ -173,9 +171,8 @@ export function createColliderPart(shapes, display) {
             const {
                 mainGearCenter: mainGear,
                 towedGearCenter: towedGear,
-                floorHeight
+                floorHeight: z
             } = landingGear;
-            const z = -floorHeight;
             const halfTrack = getHalfTrack(landingGear);
             const left = {
                 x: mainGear.x - halfTrack.x,
@@ -208,7 +205,7 @@ export function createColliderPart(shapes, display) {
                 pushLandingGear(segments, shapes.landingGear);
         } else {
             for (const { footprint, topHeight } of shapes.boundingCylinders)
-                pushCircle(segments, footprint, -topHeight);
+                pushCircle(segments, footprint, topHeight);
         }
         geometry = createGeometry(segments);
         geometriesByDisplay.set(display, geometry);
@@ -226,7 +223,7 @@ export function createColliderPart(shapes, display) {
                     'No landing gear found',
                     center.x,
                     center.y,
-                    -bottomHeight)
+                    bottomHeight)
             ];
         }
 
@@ -235,9 +232,8 @@ export function createColliderPart(shapes, display) {
             track,
             towedGearCenter: towedGear,
             wheelbase,
-            floorHeight
+            floorHeight: z
         } = landingGear;
-        const z = -floorHeight;
         const halfTrack = getHalfTrack(landingGear);
         return [
             createLabel(
@@ -347,9 +343,8 @@ export function setMaxSteerAngle(part, maxSteerAngle) {
         mainGearCenter: mainGear,
         towedGearCenter: towedGear,
         wheelbase,
-        floorHeight
+        floorHeight: z
     } = landingGear;
-    const z = -floorHeight;
     if (maxSteerAngle === null) {
         wedge.add(createLabel(
             'Max steer angle not set', towedGear.x, towedGear.y, z));

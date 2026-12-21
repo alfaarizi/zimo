@@ -4,8 +4,8 @@ using Zimo.Core.Numerics;
 namespace Zimo.Core.Geometry;
 
 /// <summary>
-/// Represents an oriented 2D box with length along its local Y-axis 
-/// and width along its local X-axis.
+/// Represents an oriented 2D box with length along its local X-axis
+/// and width along its local Y-axis.
 /// </summary>
 public readonly record struct Obb2d
 {
@@ -35,16 +35,16 @@ public readonly record struct Obb2d
     public bool Contains(Point2d point)
     {
         var local = Pose.InverseTransformPoint(point);
-        return Math.Abs(local.X) <= HalfWidth
-                && Math.Abs(local.Y) <= HalfLength;
+        return Math.Abs(local.X) <= HalfLength
+                && Math.Abs(local.Y) <= HalfWidth;
     }
 
     public Aabb2d GetAabb()
     {
         var absSinTheta = Math.Abs(Pose.SinTheta);
         var absCosTheta = Math.Abs(Pose.CosTheta);
-        var halfExtentX = absSinTheta * HalfLength + absCosTheta * HalfWidth;
-        var halfExtentY = absCosTheta * HalfLength + absSinTheta * HalfWidth;
+        var halfExtentX = absCosTheta * HalfLength + absSinTheta * HalfWidth;
+        var halfExtentY = absSinTheta * HalfLength + absCosTheta * HalfWidth;
         return new(
             new(Pose.X - halfExtentX, Pose.Y - halfExtentY),
             new(Pose.X + halfExtentX, Pose.Y + halfExtentY));
@@ -61,19 +61,19 @@ public readonly record struct Obb2d
         var absCosDelta = Math.Abs(relativePose.CosTheta);
         var absSinDelta = Math.Abs(relativePose.SinTheta);
         return
-            Math.Abs(relativePose.Y)
+            Math.Abs(relativePose.X)
                 <= HalfLength
                     + other.HalfLength * absCosDelta
                     + other.HalfWidth * absSinDelta
-            && Math.Abs(relativePose.X)
+            && Math.Abs(relativePose.Y)
                 <= HalfWidth
                     + other.HalfLength * absSinDelta
                     + other.HalfWidth * absCosDelta
-            && Math.Abs(centerInOtherFrame.Y)
+            && Math.Abs(centerInOtherFrame.X)
                 <= other.HalfLength
                     + HalfLength * absCosDelta
                     + HalfWidth * absSinDelta
-            && Math.Abs(centerInOtherFrame.X)
+            && Math.Abs(centerInOtherFrame.Y)
                 <= other.HalfWidth
                     + HalfLength * absSinDelta
                     + HalfWidth * absCosDelta;

@@ -8,9 +8,8 @@ namespace Zimo.Assets.Voxels;
 /// Represents a voxelized solid as vertical spans on a 2D grid.
 /// </summary>
 /// <remarks>
-/// Each grid cell stores disjoint solid spans in ascending height order. Height is
-/// measured as -Z, positive upward. Based on Recast's rcHeightfield and
-/// rcCompactHeightfield span storage.
+/// Each grid cell stores disjoint solid spans in ascending height order.
+/// Based on Recast's rcHeightfield and rcCompactHeightfield span storage.
 /// </remarks>
 internal sealed class HeightField
 {
@@ -198,8 +197,8 @@ internal sealed class HeightField
                     surfaceSpans.AddSpan(
                         cellIndex,
                         new(
-                            grid.GetLayerIndex(-cellMaxZ),
-                            grid.GetLayerIndex(-cellMinZ) + 1));
+                            grid.GetLayerIndex(cellMinZ),
+                            grid.GetLayerIndex(cellMaxZ) + 1));
                     AddCenterLineCrossing(
                         cellIndex,
                         triangle,
@@ -310,7 +309,7 @@ internal sealed class HeightField
                         cellIndex % grid.CellCountX,
                         cellIndex / grid.CellCountX);
                     isFilled = Math.Abs(windingNumber.Compute(
-                        new(centerX, centerY, -middleHeight)))
+                        new(centerX, centerY, middleHeight)))
                         >= MinInsideWinding;
                 }
 
@@ -346,7 +345,7 @@ internal sealed class HeightField
 
             // Interpolates the crossing height using barycentric weights.
             var z = (edgeBC * a.Z + edgeCA * b.Z + edgeAB * c.Z) / area;
-            crossings.Add((-z, Math.Sign(area)));
+            crossings.Add((z, Math.Sign(area)));
             nextCrossingIndices.Add(headCrossingIndices[cellIndex]);
             headCrossingIndices[cellIndex] = crossings.Count - 1;
 

@@ -38,7 +38,8 @@
 </div>
 
 @code {
-    private const string StorageKey = "zimo.workspace";
+    // Versioned, as poses saved in the old -Z-up frame would load misplaced.
+    private const string StorageKey = "zimo.workspace.v2";
 
     // How long the workspace stays unchanged before it is saved, so that a
     // drag is saved once.
@@ -83,14 +84,7 @@
     {
         var state = Storage.Get(
             StorageKey, AppJsonContext.Default.WorkspaceState);
-        // Without the collider circles that earlier versions drew.
-        _scene.ReplaceBoxes(
-            state?.Boxes
-                .Where(box => box.Style.Display is not (
-                    ModelDisplayMode.CoveringCircles
-                    or ModelDisplayMode.InscribedCircles))
-                .ToArray()
-            ?? SampleBoxes);
+        _scene.ReplaceBoxes(state?.Boxes ?? SampleBoxes);
         _scene.AddRule(scene =>
         {
             if (!scene.TryGetBox("vehicle", out var vehicle))

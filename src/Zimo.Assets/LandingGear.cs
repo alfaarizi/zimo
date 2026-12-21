@@ -5,9 +5,8 @@ namespace Zimo.Assets;
 
 /// <summary>Represents aircraft landing gear contact geometry.</summary>
 /// <remarks>
-/// Coordinates are in the model frame, with height measured as -Z, positive upward. The
-/// towed gear is the nose gear or tailwheel lifted by a tug. Heading runs from the main
-/// gear to the towed gear.
+/// Coordinates are in the model frame, Z up. The towed gear is the nose gear or
+/// tailwheel lifted by a tug. Heading runs from the main gear to the towed gear.
 /// </remarks>
 /// <param name="MainGearCenter">The midpoint between the main gear.</param>
 /// <param name="Track">
@@ -73,20 +72,18 @@ public readonly record struct LandingGear(
         if (vertices.IsEmpty)
             return false;
 
-        // Finds the lowest vertex (greatest Z in the -Z-up frame).
+        // Finds the lowest vertex.
         var lowestVertexIndex = 0;
         for (var vertexIndex = 0; vertexIndex < vertices.Length; vertexIndex++)
-            if (vertices[vertexIndex].Z > vertices[lowestVertexIndex].Z)
+            if (vertices[vertexIndex].Z < vertices[lowestVertexIndex].Z)
                 lowestVertexIndex = vertexIndex;
 
         // Tilts the plane to the vertex of least slope, comparing squared slopes.
-        var (floorX, floorY, lowestZ) = vertices[lowestVertexIndex];
-        var floorHeight = -lowestZ;
+        var (floorX, floorY, floorHeight) = vertices[lowestVertexIndex];
         var (edgeEndIndex, edgeRise, edgeSquaredLength) = (-1, 0.0, 0.0);
         for (var vertexIndex = 0; vertexIndex < vertices.Length; vertexIndex++)
         {
-            var (x, y, z) = vertices[vertexIndex];
-            var height = -z;
+            var (x, y, height) = vertices[vertexIndex];
             var squaredLength
                 = (x - floorX) * (x - floorX) + (y - floorY) * (y - floorY);
             var rise = height - floorHeight;
@@ -110,8 +107,7 @@ public readonly record struct LandingGear(
         var rightSlope = double.NegativeInfinity;
         for (var vertexIndex = 0; vertexIndex < vertices.Length; vertexIndex++)
         {
-            var (x, y, z) = vertices[vertexIndex];
-            var height = -z;
+            var (x, y, height) = vertices[vertexIndex];
             var across = alongX * (y - floorY) - alongY * (x - floorX);
             if (Math.Abs(across) < MinLegSpacing)
                 continue;
@@ -132,9 +128,9 @@ public readonly record struct LandingGear(
 
         // Accumulates near-floor contact vertices per grid cell.
         Dictionary<Point2i, (Point2d Sum, int Count)> contactsByCell = [];
-        foreach (var (x, y, z) in vertices)
+        foreach (var (x, y, height) in vertices)
         {
-            if (-z > GetFloorHeight(x, y) + MaxContactHeight)
+            if (height > GetFloorHeight(x, y) + MaxContactHeight)
                 continue;
 
             Point2i cell = new(
