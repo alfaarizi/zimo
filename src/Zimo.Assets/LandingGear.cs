@@ -13,14 +13,14 @@ namespace Zimo.Assets;
 /// The distance across the heading between the outermost main gear, in meters.
 /// </param>
 /// <param name="TowedGearCenter">The center of the towed gear.</param>
-/// <param name="FloorHeight">
-/// The height of the floor under the main gear center, in meters.
+/// <param name="FloorZ">
+/// The Z of the floor under the main gear center, in meters.
 /// </param>
 public readonly record struct LandingGear(
     Point2d MainGearCenter,
     double Track,
     Point2d TowedGearCenter,
-    double FloorHeight)
+    double FloorZ)
 {
     // Maximum vertex height above the floor for contact detection, in meters.
     private const double MaxContactHeight = 0.05;
@@ -79,15 +79,15 @@ public readonly record struct LandingGear(
                 lowestVertexIndex = vertexIndex;
 
         // Tilts the plane to the vertex of least slope, comparing squared slopes.
-        var (floorX, floorY, floorHeight) = vertices[lowestVertexIndex];
+        var (floorX, floorY, floorZ) = vertices[lowestVertexIndex];
         var floor = new Point2d(floorX, floorY);
         var (edgeEndIndex, edgeRise, edgeSquaredLength) = (-1, 0.0, 0.0);
         for (var vertexIndex = 0; vertexIndex < vertices.Length; vertexIndex++)
         {
-            var (x, y, height) = vertices[vertexIndex];
+            var (x, y, z) = vertices[vertexIndex];
             var offset = new Point2d(x, y) - floor;
             var squaredLength = Point2d.Dot(offset, offset);
-            var rise = height - floorHeight;
+            var rise = z - floorZ;
             if (squaredLength >= MinLegSpacing * MinLegSpacing
                 && (edgeEndIndex < 0
                     || rise * rise * edgeSquaredLength
@@ -107,14 +107,14 @@ public readonly record struct LandingGear(
         var rightSlope = double.NegativeInfinity;
         for (var vertexIndex = 0; vertexIndex < vertices.Length; vertexIndex++)
         {
-            var (x, y, height) = vertices[vertexIndex];
+            var (x, y, z) = vertices[vertexIndex];
             var offset = new Point2d(x, y) - floor;
             var across = Point2d.Cross(edgeDirection, offset);
             if (Math.Abs(across) < MinLegSpacing)
                 continue;
 
             var along = Point2d.Dot(edgeDirection, offset);
-            var slope = (height - floorHeight - edgeSlope * along) / across;
+            var slope = (z - floorZ - edgeSlope * along) / across;
             if (across > 0)
                 leftSlope = Math.Min(leftSlope, slope);
             else
@@ -129,9 +129,9 @@ public readonly record struct LandingGear(
 
         // Accumulates near-floor contact vertices per grid cell.
         Dictionary<Point2i, (Point2d Sum, int Count)> contactsByCell = [];
-        foreach (var (x, y, height) in vertices)
+        foreach (var (x, y, z) in vertices)
         {
-            if (height > GetFloorHeight(x, y) + MaxContactHeight)
+            if (z > GetFloorZ(x, y) + MaxContactHeight)
                 continue;
 
             Point2i cell = new(
@@ -176,11 +176,11 @@ public readonly record struct LandingGear(
             mainGearCenter,
             track,
             towedGearCenter,
-            GetFloorHeight(mainGearCenter.X, mainGearCenter.Y));
+            GetFloorZ(mainGearCenter.X, mainGearCenter.Y));
         return true;
 
-        double GetFloorHeight(double x, double y)
-            => floorHeight + slopeX * (x - floorX) + slopeY * (y - floorY);
+        double GetFloorZ(double x, double y)
+            => floorZ + slopeX * (x - floorX) + slopeY * (y - floorY);
 
         // Groups nearby patches into legs, using equal patch weights for the centroids.
         static List<Point2d> GroupIntoLegs(List<Point2d> patchCenters)

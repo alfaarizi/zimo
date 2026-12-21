@@ -121,7 +121,7 @@ internal static class SceneExtensions
     public static string[] Duplicate(this Scene scene, IReadOnlySet<string> ids)
     {
         var usedIds = GetUsedIds(scene);
-        OrderedDictionary<string, string> copyIdsByRootId = new();
+        OrderedDictionary<string, string> copyIdsByRootId = [];
         List<BoxPrimitive> boxes = [];
         foreach (var box in scene.Boxes)
         {

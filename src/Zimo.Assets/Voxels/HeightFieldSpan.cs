@@ -1,38 +1,38 @@
 namespace Zimo.Assets.Voxels;
 
 /// <summary>
-/// Represents a vertical run of voxels with an inclusive start layer and 
-/// exclusive end layer.
+/// Represents a vertical run of cells with an inclusive start and exclusive end
+/// along Z.
 /// </summary>
 /// <remarks>Based on Recast's heightfield spans.</remarks>
 internal readonly record struct HeightFieldSpan(
-    int LayerStart,
-    int LayerEnd)
+    int CellZStart,
+    int CellZEnd)
 {
     /// <summary>Tests whether the span covers <paramref name="other"/>.</summary>
     public bool Contains(HeightFieldSpan other)
-        => LayerStart <= other.LayerStart && LayerEnd >= other.LayerEnd;
+        => CellZStart <= other.CellZStart && CellZEnd >= other.CellZEnd;
 
     public bool IsEmpty
-        => LayerStart >= LayerEnd;
+        => CellZStart >= CellZEnd;
 
-    public HeightFieldSpan Intersect(int layerStart, int layerEnd)
-        => new(
-            Math.Max(LayerStart, layerStart),
-            Math.Min(LayerEnd, layerEnd));
+    /// <summary>Splits the span below and above <paramref name="cellZ"/>.</summary>
+    public (HeightFieldSpan Lower, HeightFieldSpan Upper) Split(int cellZ)
+        => (new(CellZStart, Math.Min(CellZEnd, cellZ)),
+            new(Math.Max(CellZStart, cellZ), CellZEnd));
 
     /// <summary>Returns the smallest span covering both spans.</summary>
     public HeightFieldSpan Union(HeightFieldSpan other)
         => new(
-            Math.Min(LayerStart, other.LayerStart),
-            Math.Max(LayerEnd, other.LayerEnd));
+            Math.Min(CellZStart, other.CellZStart),
+            Math.Max(CellZEnd, other.CellZEnd));
 
     /// <summary>
-    /// Expands the span in both directions, clamped to layer 0 and
-    /// <paramref name="maxLayerEnd"/>.
+    /// Expands the span in both directions, clamped to 0 and
+    /// <paramref name="maxCellZEnd"/>.
     /// </summary>
-    public HeightFieldSpan Inflate(int layerCount, int maxLayerEnd)
+    public HeightFieldSpan Inflate(int cellCount, int maxCellZEnd)
         => new(
-            Math.Max(LayerStart - layerCount, 0),
-            Math.Min(LayerEnd + layerCount, maxLayerEnd));
+            Math.Max(CellZStart - cellCount, 0),
+            Math.Min(CellZEnd + cellCount, maxCellZEnd));
 }

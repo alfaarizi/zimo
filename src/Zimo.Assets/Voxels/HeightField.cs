@@ -8,12 +8,12 @@ namespace Zimo.Assets.Voxels;
 /// Represents a voxelized solid as vertical spans on a 2D grid.
 /// </summary>
 /// <remarks>
-/// Each grid cell stores disjoint solid spans in ascending height order.
+/// Each column stores disjoint solid spans in ascending height order.
 /// Based on Recast's rcHeightfield and rcCompactHeightfield span storage.
 /// </remarks>
 internal sealed class HeightField
 {
-    // Maximum vertices of a triangle clipped to one grid cell.
+    // Maximum vertices of a triangle clipped to one column.
     private const int MaxClippedVertexCount = 7;
 
     // Empty border for exterior flood filling.
@@ -41,22 +41,22 @@ internal sealed class HeightField
 
     public VoxelGrid Grid { get; }
 
-    /// <summary>Gets all spans grouped by grid cell.</summary>
+    /// <summary>Gets all spans grouped by column.</summary>
     public ReadOnlySpan<HeightFieldSpan> Spans
         => _spans;
     
-    /// <summary>Gets the spans of a cell in ascending height order.</summary>
-    public ReadOnlySpan<HeightFieldSpan> GetSpans(int cellIndex)
+    /// <summary>Gets the spans of a column in ascending height order.</summary>
+    public ReadOnlySpan<HeightFieldSpan> GetSpans(int columnIndex)
         => _spans.AsSpan(
-            _firstSpanIndices[cellIndex].._firstSpanIndices[cellIndex + 1]);
+            _firstSpanIndices[columnIndex].._firstSpanIndices[columnIndex + 1]);
 
     /// <summary>
-    /// Tests whether each grid cell with a center inside the index-space footprint
-    /// has a span covering <paramref name="layers"/>.
+    /// Tests whether each column with a center inside the index-space footprint
+    /// has a span covering <paramref name="cellZRange"/>.
     /// </summary>
     internal bool ContainsPrism(
         ReadOnlySpan<Point2d> footprint,
-        HeightFieldSpan layers)
+        HeightFieldSpan cellZRange)
     {
         var grid = Grid;
         var (cellYStart, cellYEnd) = grid.GetCellYRangeInside(footprint);
@@ -65,10 +65,10 @@ internal sealed class HeightField
             var (cellXStart, cellXEnd) = grid.GetCellXRangeInside(footprint, cellY);
             for (var cellX = cellXStart; cellX < cellXEnd; cellX++)
             {
-                var spans = GetSpans(grid.GetCellIndex(cellX, cellY));
+                var spans = GetSpans(grid.GetColumnIndex(cellX, cellY));
                 var spanIndex = 0;
                 while (spanIndex < spans.Length
-                    && !spans[spanIndex].Contains(layers))
+                    && !spans[spanIndex].Contains(cellZRange))
                     spanIndex++;
                 if (spanIndex == spans.Length)
                     return false;
@@ -87,7 +87,7 @@ internal sealed class HeightField
     /// is not positive.
     /// </exception>
     /// <remarks>
-    /// Clips triangles to grid cells and marks their full height ranges. Then, Fills
+    /// Clips triangles to columns and marks their full height ranges. Then, Fills
     /// gaps disconnected from the exterior or classified as interior by winding tests.
     /// Uses vertical crossings when balanced, otherwise generalized winding numbers. 
     /// Based on Recast's rasterizeTri and Jacobson et al. (2013).
@@ -103,19 +103,18 @@ internal sealed class HeightField
             mesh.Vertices,
             cellSize,
             BorderCellCount);
-        var cellCount = grid.CellCount;
+        var columnCount = grid.ColumnCount;
         var surfaceSpans = CreateBuilder(grid);
 
-        // Per-cell linked lists of vertical centerline crossings.
-        var headCrossingIndices = new int[cellCount];
-        Array.Fill(headCrossingIndices, -1);
-        List<(double Height, int Facing)> crossings = [];
+        // Per-column linked lists of vertical centerline crossings.
+        int[] headCrossingIndices = [.. Enumerable.Repeat(-1, columnCount)];
+        List<(double Z, int Facing)> crossings = [];
         List<int> nextCrossingIndices = [];
 
         // Reusable clipping buffers, swapped instead of copied.
         Span<Point3d> remainingPolygon = stackalloc Point3d[MaxClippedVertexCount];
         Span<Point3d> rowPolygon = stackalloc Point3d[MaxClippedVertexCount];
-        Span<Point3d> cellPolygon = stackalloc Point3d[MaxClippedVertexCount];
+        Span<Point3d> columnPolygon = stackalloc Point3d[MaxClippedVertexCount];
         Span<Point3d> scratchPolygon = stackalloc Point3d[MaxClippedVertexCount];
 
         for (
@@ -135,7 +134,7 @@ internal sealed class HeightField
 
             for (var cellY = firstCellY; cellY <= lastCellY; cellY++)
             {
-                // Uses the remaining polygon directly for the final row and cell.
+                // Uses the remaining polygon directly for the final row and column.
                 var rowVertexCount = remainingVertexCount;
                 if (cellY < lastCellY)
                 {
@@ -163,13 +162,13 @@ internal sealed class HeightField
                 var rowLastCellX = grid.GetCellX(rowMaxX);
                 for (var cellX = rowFirstCellX; cellX <= rowLastCellX; cellX++)
                 {
-                    var cellVertexCount = rowVertexCount;
+                    var columnVertexCount = rowVertexCount;
                     if (cellX < rowLastCellX)
                     {
                         var gridLineX = grid.Origin.X + (cellX + 1) * cellSize;
-                        (cellVertexCount, rowVertexCount) = DividePolygon(
+                        (columnVertexCount, rowVertexCount) = DividePolygon(
                             rowPolygon[..rowVertexCount],
-                            cellPolygon,
+                            columnPolygon,
                             scratchPolygon,
                             gridLineX,
                             Axis3d.X);
@@ -177,26 +176,26 @@ internal sealed class HeightField
                     }
                     else
                     {
-                        Swap(ref cellPolygon, ref rowPolygon);
+                        Swap(ref columnPolygon, ref rowPolygon);
                     }
 
-                    if (cellVertexCount == 0)
+                    if (columnVertexCount == 0)
                         continue;
 
-                    // The clipped polygon intersects every layer in its height range.
-                    var cellIndex = grid.GetCellIndex(cellX, cellY);
-                    var (cellMinZ, cellMaxZ) = Point3d.ComputeMinMax(
-                        cellPolygon[..cellVertexCount],
+                    // The clipped polygon intersects every cell in its height range.
+                    var columnIndex = grid.GetColumnIndex(cellX, cellY);
+                    var (columnMinZ, columnMaxZ) = Point3d.ComputeMinMax(
+                        columnPolygon[..columnVertexCount],
                         Axis3d.Z);
                     surfaceSpans.AddSpan(
-                        cellIndex,
+                        columnIndex,
                         new(
-                            grid.GetLayerIndex(cellMinZ),
-                            grid.GetLayerIndex(cellMaxZ) + 1));
+                            grid.GetCellZ(columnMinZ),
+                            grid.GetCellZ(columnMaxZ) + 1));
                     AddCenterLineCrossing(
-                        cellIndex,
+                        columnIndex,
                         triangle,
-                        grid.GetCellCenter(cellX, cellY));
+                        grid.GetColumnCenter(cellX, cellY));
                 }
             }
         }
@@ -204,91 +203,90 @@ internal sealed class HeightField
 
         // Collects gaps in ascending height order, marking those open to the top 
         // or bottom of the grid as exterior.
-        var firstGapIndices = new int[cellCount + 1];
-        List<(int LayerStart, int LayerEnd, bool IsOutside)> gaps = [];
-        for (var cellIndex = 0; cellIndex < cellCount; cellIndex++)
+        var firstGapIndices = new int[columnCount + 1];
+        List<(int CellZStart, int CellZEnd, bool IsOutside)> gaps = [];
+        for (var columnIndex = 0; columnIndex < columnCount; columnIndex++)
         {
-            firstGapIndices[cellIndex] = gaps.Count;
-            var gapLayerStart = 0;
-            foreach (var span in surface.GetSpans(cellIndex))
+            firstGapIndices[columnIndex] = gaps.Count;
+            var gapCellZStart = 0;
+            foreach (var span in surface.GetSpans(columnIndex))
             {
-                if (span.LayerStart > gapLayerStart)
-                    gaps.Add((gapLayerStart, span.LayerStart, gapLayerStart == 0));
-                gapLayerStart = span.LayerEnd;
+                if (span.CellZStart > gapCellZStart)
+                    gaps.Add((gapCellZStart, span.CellZStart, gapCellZStart == 0));
+                gapCellZStart = span.CellZEnd;
             }
-            if (gapLayerStart < grid.LayerCount)
-                gaps.Add((gapLayerStart, grid.LayerCount, true));
+            if (gapCellZStart < grid.CellCountZ)
+                gaps.Add((gapCellZStart, grid.CellCountZ, true));
         }
-        firstGapIndices[cellCount] = gaps.Count;
+        firstGapIndices[columnCount] = gaps.Count;
 
         // Flood fills exterior gaps through vertically overlapping neighbors.
         Queue<int> pendingGapIndices = new();
         for (var gapIndex = 0; gapIndex < gaps.Count; gapIndex++)
             if (gaps[gapIndex].IsOutside)
                 pendingGapIndices.Enqueue(gapIndex);
-        var gapCellIndices = new int[gaps.Count];
-        for (var cellIndex = 0; cellIndex < cellCount; cellIndex++)
+        var gapColumnIndices = new int[gaps.Count];
+        for (var columnIndex = 0; columnIndex < columnCount; columnIndex++)
             for (
-                var gapIndex = firstGapIndices[cellIndex];
-                gapIndex < firstGapIndices[cellIndex + 1];
+                var gapIndex = firstGapIndices[columnIndex];
+                gapIndex < firstGapIndices[columnIndex + 1];
                 gapIndex++)
-                gapCellIndices[gapIndex] = cellIndex;
+                gapColumnIndices[gapIndex] = columnIndex;
         while (pendingGapIndices.TryDequeue(out var gapIndex))
         {
-            var cellIndex = gapCellIndices[gapIndex];
-            var (cellX, cellY) = grid.GetCell(cellIndex);
+            var columnIndex = gapColumnIndices[gapIndex];
+            var (cellX, cellY) = grid.GetColumn(columnIndex);
             if (cellX > 0)
-                SpreadOutside(cellIndex - 1, gapIndex);
+                SpreadOutside(columnIndex - 1, gapIndex);
             if (cellX < grid.CellCountX - 1)
-                SpreadOutside(cellIndex + 1, gapIndex);
+                SpreadOutside(columnIndex + 1, gapIndex);
             if (cellY > 0)
-                SpreadOutside(cellIndex - grid.CellCountX, gapIndex);
+                SpreadOutside(columnIndex - grid.CellCountX, gapIndex);
             if (cellY < grid.CellCountY - 1)
-                SpreadOutside(cellIndex + grid.CellCountX, gapIndex);
+                SpreadOutside(columnIndex + grid.CellCountX, gapIndex);
         }
 
         // Fills interior gaps and merges adjacent spans.
         FastWindingNumber? windingNumber = null;
         var filledSpans = CreateBuilder(grid);
-        List<(double Height, int Facing)> cellCrossings = [];
-        for (var cellIndex = 0; cellIndex < cellCount; cellIndex++)
+        List<(double Z, int Facing)> columnCrossings = [];
+        for (var columnIndex = 0; columnIndex < columnCount; columnIndex++)
         {
-            cellCrossings.Clear();
+            columnCrossings.Clear();
             var facingSum = 0;
             for (
-                var crossingIndex = headCrossingIndices[cellIndex];
+                var crossingIndex = headCrossingIndices[columnIndex];
                 crossingIndex >= 0;
                 crossingIndex = nextCrossingIndices[crossingIndex])
             {
-                cellCrossings.Add(crossings[crossingIndex]);
+                columnCrossings.Add(crossings[crossingIndex]);
                 facingSum += crossings[crossingIndex].Facing;
             }
-            cellCrossings.Sort();
             var areCrossingsBalanced
-                = cellCrossings.Count % 2 == 0 && facingSum == 0;
+                = columnCrossings.Count % 2 == 0 && facingSum == 0;
 
-            var spans = surface.GetSpans(cellIndex);
-            var gapIndex = firstGapIndices[cellIndex];
+            var spans = surface.GetSpans(columnIndex);
+            var gapIndex = firstGapIndices[columnIndex];
             for (var spanIndex = 0; spanIndex < spans.Length; spanIndex++)
             {
                 var span = spans[spanIndex];
                 if (spanIndex == 0)
                 {
-                    filledSpans.AddSpan(cellIndex, span);
+                    filledSpans.AddSpan(columnIndex, span);
                     continue;
                 }
 
                 // Locates the gap between consecutive spans.
-                while (gaps[gapIndex].LayerEnd != span.LayerStart)
+                while (gaps[gapIndex].CellZEnd != span.CellZStart)
                     gapIndex++;
-                var gapLayerStart = gaps[gapIndex].LayerStart;
+                var gapCellZStart = gaps[gapIndex].CellZStart;
                 var isFilled = !gaps[gapIndex].IsOutside;
-                var gapBottomHeight = grid.GetLayerBottomHeight(gapLayerStart);
+                var gapMinZ = grid.GetCellMinZ(gapCellZStart);
                 if (!isFilled && areCrossingsBalanced)
                 {
                     var crossingWinding = 0;
-                    foreach (var (height, facing) in cellCrossings)
-                        if (height < gapBottomHeight)
+                    foreach (var (z, facing) in columnCrossings)
+                        if (z < gapMinZ)
                             crossingWinding += facing;
                     isFilled = crossingWinding != 0;
                 }
@@ -296,21 +294,21 @@ internal sealed class HeightField
                 {
                     // Uses generalized winding numbers for unbalanced crossings.
                     windingNumber ??= new(mesh);
-                    var gapTopHeight = grid.GetLayerBottomHeight(span.LayerStart);
-                    var middleHeight = (gapBottomHeight + gapTopHeight) / 2;
-                    var (cellX, cellY) = grid.GetCell(cellIndex);
-                    var (centerX, centerY) = grid.GetCellCenter(cellX, cellY);
+                    var gapMaxZ = grid.GetCellMinZ(span.CellZStart);
+                    var middleZ = (gapMinZ + gapMaxZ) / 2;
+                    var (cellX, cellY) = grid.GetColumn(columnIndex);
+                    var (centerX, centerY) = grid.GetColumnCenter(cellX, cellY);
                     isFilled = Math.Abs(windingNumber.Compute(
-                        new(centerX, centerY, middleHeight)))
+                        new(centerX, centerY, middleZ)))
                         >= MinInsideWinding;
                 }
 
                 // Fills the gap by extending the next span to merge 
                 // with the preceding span.
                 filledSpans.AddSpan(
-                    cellIndex,
+                    columnIndex,
                     isFilled
-                        ? span with { LayerStart = gapLayerStart }
+                        ? span with { CellZStart = gapCellZStart }
                         : span);
             }
         }
@@ -320,14 +318,14 @@ internal sealed class HeightField
         // Resolves shared-edge ties using an infinitesimal (e, e^2) offset. Based on
         // Edelsbrunner and Mucke's Simulation of Simplicity.
         void AddCenterLineCrossing(
-            int cellIndex,
+            int columnIndex,
             in Triangle3d triangle,
-            Point2d cellCenter)
+            Point2d columnCenter)
         {
             var (a, b, c) = triangle;
-            var edgeAB = Point2d.Cross(a.ToPoint2d(), b.ToPoint2d(), cellCenter);
-            var edgeBC = Point2d.Cross(b.ToPoint2d(), c.ToPoint2d(), cellCenter);
-            var edgeCA = Point2d.Cross(c.ToPoint2d(), a.ToPoint2d(), cellCenter);
+            var edgeAB = Point2d.Cross(a.ToPoint2d(), b.ToPoint2d(), columnCenter);
+            var edgeBC = Point2d.Cross(b.ToPoint2d(), c.ToPoint2d(), columnCenter);
+            var edgeCA = Point2d.Cross(c.ToPoint2d(), a.ToPoint2d(), columnCenter);
             var area = edgeAB + edgeBC + edgeCA;
             var side = GetSide(edgeAB, a, b);
             if (area == 0
@@ -338,8 +336,8 @@ internal sealed class HeightField
             // Interpolates the crossing height using barycentric weights.
             var z = (edgeBC * a.Z + edgeCA * b.Z + edgeAB * c.Z) / area;
             crossings.Add((z, Math.Sign(area)));
-            nextCrossingIndices.Add(headCrossingIndices[cellIndex]);
-            headCrossingIndices[cellIndex] = crossings.Count - 1;
+            nextCrossingIndices.Add(headCrossingIndices[columnIndex]);
+            headCrossingIndices[columnIndex] = crossings.Count - 1;
 
             static int GetSide(double edge, Point3d start, Point3d end)
                 => edge != 0 ? Math.Sign(edge)
@@ -347,19 +345,19 @@ internal sealed class HeightField
                     : Math.Sign(end.X - start.X);
         }
 
-        // Marks vertically overlapping gaps in the neighboring cell as exterior.
-        void SpreadOutside(int neighborCellIndex, int gapIndex)
+        // Marks vertically overlapping gaps in the neighboring column as exterior.
+        void SpreadOutside(int neighborColumnIndex, int gapIndex)
         {
             for (
-                var neighborGapIndex = firstGapIndices[neighborCellIndex];
-                neighborGapIndex < firstGapIndices[neighborCellIndex + 1];
+                var neighborGapIndex = firstGapIndices[neighborColumnIndex];
+                neighborGapIndex < firstGapIndices[neighborColumnIndex + 1];
                 neighborGapIndex++)
             {
                 ref var neighborGap
                     = ref CollectionsMarshal.AsSpan(gaps)[neighborGapIndex];
                 if (!neighborGap.IsOutside
-                    && neighborGap.LayerStart < gaps[gapIndex].LayerEnd
-                    && gaps[gapIndex].LayerStart < neighborGap.LayerEnd)
+                    && neighborGap.CellZStart < gaps[gapIndex].CellZEnd
+                    && gaps[gapIndex].CellZStart < neighborGap.CellZEnd)
                 {
                     neighborGap.IsOutside = true;
                     pendingGapIndices.Enqueue(neighborGapIndex);
@@ -434,7 +432,7 @@ internal sealed class HeightField
         // Precomputes horizontal offsets and their corresponding vertical dilation.
         var maxCellOffset = (int)(radius + RadiusTolerance);
         var squaredRadius = radius * radius + RadiusTolerance;
-        List<(Point2i Offset, int LayerWidening)> diskOffsets = [];
+        List<(Point2i Offset, int CellZWidening)> diskOffsets = [];
         for (var offsetY = -maxCellOffset; offsetY <= maxCellOffset; offsetY++)
             for (var offsetX = -maxCellOffset; offsetX <= maxCellOffset; offsetX++)
             {
@@ -450,8 +448,8 @@ internal sealed class HeightField
         for (var cellY = 0; cellY < Grid.CellCountY; cellY++)
             for (var cellX = 0; cellX < Grid.CellCountX; cellX++)
             {
-                var cellIndex = Grid.GetCellIndex(cellX, cellY);
-                foreach (var ((offsetX, offsetY), layerWidening) in diskOffsets)
+                var columnIndex = Grid.GetColumnIndex(cellX, cellY);
+                foreach (var ((offsetX, offsetY), cellZWidening) in diskOffsets)
                 {
                     var neighborCellX = cellX + offsetX;
                     var neighborCellY = cellY + offsetY;
@@ -460,10 +458,10 @@ internal sealed class HeightField
                         continue;
 
                     foreach (var span in GetSpans(
-                        Grid.GetCellIndex(neighborCellX, neighborCellY)))
+                        Grid.GetColumnIndex(neighborCellX, neighborCellY)))
                         dilatedSpans.AddSpan(
-                            cellIndex,
-                            span.Inflate(layerWidening, Grid.LayerCount));
+                            columnIndex,
+                            span.Inflate(cellZWidening, Grid.CellCountZ));
                 }
             }
         return dilatedSpans.ToHeightField();
@@ -473,27 +471,27 @@ internal sealed class HeightField
     private static HeightFieldBuilder CreateBuilder(VoxelGrid grid)
         => new(grid);
 
-    // Builds a height field from spans in any order. Stores each cell's spans in a
+    // Builds a height field from spans in any order. Stores each column's spans in a
     // height-ordered linked list, merging overlaps and adjacent spans. Based on
     // Recast's rcHeightfield.
     private sealed class HeightFieldBuilder(VoxelGrid grid)
     {
         private readonly int[] _headSpanIndices
-            = Enumerable.Repeat(-1, grid.CellCount).ToArray();
+            = [.. Enumerable.Repeat(-1, grid.ColumnCount)];
         private readonly List<HeightFieldSpan> _spans = [];
         private readonly List<int> _nextSpanIndices = [];
 
         // Inserts a span in height order, merging overlapping and adjacent spans.
         // Based on Recast's rcAddSpan.
-        public void AddSpan(int cellIndex, HeightFieldSpan span)
+        public void AddSpan(int columnIndex, HeightFieldSpan span)
         {
             var previousSpanIndex = -1;
             var mergedSpanIndex = -1;
-            var spanIndex = _headSpanIndices[cellIndex];
-            while (spanIndex >= 0 && _spans[spanIndex].LayerStart <= span.LayerEnd)
+            var spanIndex = _headSpanIndices[columnIndex];
+            while (spanIndex >= 0 && _spans[spanIndex].CellZStart <= span.CellZEnd)
             {
                 var nextSpanIndex = _nextSpanIndices[spanIndex];
-                if (_spans[spanIndex].LayerEnd < span.LayerStart)
+                if (_spans[spanIndex].CellZEnd < span.CellZStart)
                     previousSpanIndex = spanIndex;
                 else
                 {
@@ -515,20 +513,20 @@ internal sealed class HeightField
             _spans.Add(span);
             _nextSpanIndices.Add(spanIndex);
             if (previousSpanIndex < 0)
-                _headSpanIndices[cellIndex] = _spans.Count - 1;
+                _headSpanIndices[columnIndex] = _spans.Count - 1;
             else
                 _nextSpanIndices[previousSpanIndex] = _spans.Count - 1;
         }
 
         public HeightField ToHeightField()
         {
-            var firstSpanIndices = new int[grid.CellCount + 1];
+            var firstSpanIndices = new int[grid.ColumnCount + 1];
             List<HeightFieldSpan> packedSpans = [];
-            for (var cellIndex = 0; cellIndex < grid.CellCount; cellIndex++)
+            for (var columnIndex = 0; columnIndex < grid.ColumnCount; columnIndex++)
             {
-                firstSpanIndices[cellIndex] = packedSpans.Count;
+                firstSpanIndices[columnIndex] = packedSpans.Count;
                 for (
-                    var spanIndex = _headSpanIndices[cellIndex];
+                    var spanIndex = _headSpanIndices[columnIndex];
                     spanIndex >= 0;
                     spanIndex = _nextSpanIndices[spanIndex])
                     packedSpans.Add(_spans[spanIndex]);

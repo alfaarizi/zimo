@@ -3,29 +3,42 @@ using Zimo.Core.Numerics;
 namespace Zimo.Assets.Voxels;
 
 /// <summary>Represents a regular grid of cubic voxels.</summary>
-/// <param name="Origin">The minimum XY corner of the grid.</param>
-/// <param name="BottomHeight">The minimum grid height, in meters.</param>
+/// <param name="Origin">The minimum corner of the grid, in meters.</param>
 /// <param name="CellSize">The cell edge length, in meters.</param>
 /// <param name="CellCountX">The number of cells along the X-axis.</param>
 /// <param name="CellCountY">The number of cells along the Y-axis.</param>
-/// <param name="LayerCount">The number of vertical layers.</param>
+/// <param name="CellCountZ">The number of cells along the Z-axis.</param>
 /// <remarks>
-/// A voxel is one layer of a grid cell. Index space measures in cell units from the
-/// grid origin. Based on Open3D's VoxelGrid, OpenVDB's index space, and Nav2's
-/// Costmap2D.
+/// A cell is one voxel, a column is the cells at one X and Y, and a row is the
+/// columns at one Y. Index space measures in cell units from the grid origin.
+/// Based on Open3D's VoxelGrid, OpenVDB's index space, Nav2's Costmap2D, and
+/// Recast's cell columns.
 /// </remarks>
 internal readonly record struct VoxelGrid(
-    Point2d Origin,
-    double BottomHeight,
+    Point3d Origin,
     double CellSize,
     int CellCountX,
     int CellCountY,
-    int LayerCount)
+    int CellCountZ)
 {
-    // Tolerance for cell centers on footprint edges, in cell units.
+    // Rows and columns seen from above, and a column seen from the side:
+    //
+    //   Y                                    Z
+    //      +----+----+----+----+                +----+
+    //   2  |    |    |    |    |             3  |    |
+    //      +----+----+----+----+                +----+
+    //   1  | -- | -- | ## | -- |  row 1      2  | ## |  span (CellZStart 1,
+    //      +----+----+----+----+                +----+  CellZEnd 3)
+    //   0  |    |    |    |    |             1  | ## |
+    //      +----+----+----+----+  X             +----+
+    //        0    1    2    3                0  |    |
+    //                                           +----+
+    //      ## column (2, 1)                     column (2, 1)
+
+    // Tolerance for column centers on footprint edges, in cell units.
     private const double EdgeTolerance = 1e-9;
 
-    public int CellCount
+    public int ColumnCount
         => CellCountX * CellCountY;
 
     /// <summary>Creates a grid enclosing the points with an empty border.</summary>
@@ -43,8 +56,7 @@ internal readonly record struct VoxelGrid(
         // Adds half-cell padding to keep the points inside the empty border.
         var padding = (borderCellCount + 0.5) * cellSize;
         return new(
-            new(minX - padding, minY - padding),
-            minZ - padding,
+            new(minX - padding, minY - padding, minZ - padding),
             cellSize,
             CountCells(maxX - minX),
             CountCells(maxY - minY),
@@ -54,15 +66,15 @@ internal readonly record struct VoxelGrid(
             => (int)Math.Ceiling((extent + 2 * padding) / cellSize);
     }
 
-    /// <summary>Returns the row-major index of the specified cell.</summary>
-    public int GetCellIndex(int cellX, int cellY)
+    /// <summary>Returns the row-major index of the specified column.</summary>
+    public int GetColumnIndex(int cellX, int cellY)
         => cellY * CellCountX + cellX;
 
-    /// <summary>Returns the cell at a row-major index.</summary>
+    /// <summary>Returns the column at a row-major index.</summary>
     /// <remarks>Based on Nav2's Costmap2D::indexToCells.</remarks>
-    public Point2i GetCell(int cellIndex)
+    public Point2i GetColumn(int columnIndex)
     {
-        var (cellY, cellX) = Math.DivRem(cellIndex, CellCountX);
+        var (cellY, cellX) = Math.DivRem(columnIndex, CellCountX);
         return new(cellX, cellY);
     }
 
@@ -74,38 +86,38 @@ internal readonly record struct VoxelGrid(
     public int GetCellY(double y)
         => GetGridIndex(y, Origin.Y);
 
+    /// <summary>Returns the Z index of a world coordinate in meters.</summary>
+    public int GetCellZ(double z)
+        => (int)Math.Floor((z - Origin.Z) / CellSize);
+
+    /// <summary>Returns the minimum Z of cells at a Z index, in meters.</summary>
+    public double GetCellMinZ(int cellZ)
+        => Origin.Z + cellZ * CellSize;
+
     /// <summary>
-    /// Returns the layer index containing the specified height in meters.
+    /// Returns the center of a column in world coordinates, in meters.
     /// </summary>
-    public int GetLayerIndex(double height)
-        => (int)Math.Floor((height - BottomHeight) / CellSize);
-
-    /// <summary>Returns the bottom height of a layer, in meters.</summary>
-    public double GetLayerBottomHeight(int layerIndex)
-        => BottomHeight + layerIndex * CellSize;
-
-    /// <summary>Returns the center of a cell in world coordinates, in meters.</summary>
-    public Point2d GetCellCenter(int cellX, int cellY)
+    public Point2d GetColumnCenter(int cellX, int cellY)
         => IndexToWorld(new(cellX + 0.5, cellY + 0.5));
 
     /// <summary>Converts a point from index space to meters.</summary>
     public Point2d IndexToWorld(Point2d point)
-        => Origin + CellSize * point;
+        => Origin.ToPoint2d() + CellSize * point;
 
     /// <summary>
-    /// Counts the cells whose centers lie inside a footprint in index space.
+    /// Counts the columns whose centers lie inside a footprint in index space.
     /// </summary>
-    public int CountCellsInside(ReadOnlySpan<Point2d> footprint)
+    public int CountColumnsInside(ReadOnlySpan<Point2d> footprint)
     {
         var (cellYStart, cellYEnd) = GetCellYRangeInside(footprint);
-        var cellCount = 0;
+        var columnCount = 0;
         for (var cellY = cellYStart; cellY < cellYEnd; cellY++)
         {
             var (cellXStart, cellXEnd) = GetCellXRangeInside(footprint, cellY);
             if (cellXEnd > cellXStart)
-                cellCount += cellXEnd - cellXStart;
+                columnCount += cellXEnd - cellXStart;
         }
-        return cellCount;
+        return columnCount;
     }
 
     // Returns the row range whose centerlines intersect the index-space footprint.

@@ -80,8 +80,8 @@ public sealed class CompoundShape
                 var (center, radius) = circles[prismIndex];
                 _boundingCylinders[nodeIndex] = new(
                     new(center, radius + RadiusEpsilon),
-                    prisms[prismIndex].BottomHeight,
-                    prisms[prismIndex].TopHeight);
+                    prisms[prismIndex].MinZ,
+                    prisms[prismIndex].MaxZ);
                 _firstChildIndices[nodeIndex] = -1;
                 _prismIndices[nodeIndex] = prismIndex;
                 return;
@@ -128,8 +128,8 @@ public sealed class CompoundShape
             var secondChild = _boundingCylinders[secondChildIndex];
             _boundingCylinders[nodeIndex] = new(
                 circle with { Radius = circle.Radius + RadiusEpsilon },
-                Math.Min(firstChild.BottomHeight, secondChild.BottomHeight),
-                Math.Max(firstChild.TopHeight, secondChild.TopHeight));
+                Math.Min(firstChild.MinZ, secondChild.MinZ),
+                Math.Max(firstChild.MaxZ, secondChild.MaxZ));
         }
     }
 

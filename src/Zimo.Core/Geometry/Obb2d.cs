@@ -29,16 +29,6 @@ public readonly record struct Obb2d
         HalfWidth = halfWidth;
     }
 
-    /// <summary>
-    /// Tests whether a point lies inside or on the boundary of the box.
-    /// </summary>
-    public bool Contains(Point2d point)
-    {
-        var local = Pose.InverseTransformPoint(point);
-        return Math.Abs(local.X) <= HalfLength
-                && Math.Abs(local.Y) <= HalfWidth;
-    }
-
     public Aabb2d GetAabb()
     {
         var absSinTheta = Math.Abs(Pose.SinTheta);

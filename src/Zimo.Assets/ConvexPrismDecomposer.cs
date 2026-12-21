@@ -6,7 +6,7 @@ using Zimo.Core.Numerics;
 
 namespace Zimo.Assets;
 
-using CellSpan = (Point2i Cell, HeightFieldSpan Span);
+using ColumnSpan = (Point2i Column, HeightFieldSpan Span);
 
 /// <summary>
 /// Provides convex prism decomposition of triangle meshes.
@@ -71,18 +71,17 @@ public sealed class ConvexPrismDecomposer
 
             // Stores clipped spans for pending boxes in contiguous ranges. 
             // The top box owns the last range.
-            var pendingSpans = new CellSpan[solid.Spans.Length];
+            var pendingSpans = new ColumnSpan[solid.Spans.Length];
             var pendingSpanCount = 0;
-            for (var cellY = 0; cellY < grid.CellCountY; cellY++)
-                for (var cellX = 0; cellX < grid.CellCountX; cellX++)
-                    foreach (var span in solid.GetSpans(
-                        grid.GetCellIndex(cellX, cellY)))
-                        pendingSpans[pendingSpanCount++] = (new(cellX, cellY), span);
+            for (var columnIndex = 0; columnIndex < grid.ColumnCount; columnIndex++)
+                foreach (var span in solid.GetSpans(columnIndex))
+                    pendingSpans[pendingSpanCount++]
+                        = (grid.GetColumn(columnIndex), span);
 
             List<(VoxelBounds Bounds, VoxelPrism Prism)> splitLeaves = [];
             Stack<(VoxelBounds Bounds, int SpanStart)> pendingBounds = new();
             pendingBounds.Push((
-                new(0, grid.CellCountX, 0, grid.CellCountY, 0, grid.LayerCount),
+                new(0, grid.CellCountX, 0, grid.CellCountY, 0, grid.CellCountZ),
                 0));
             while (pendingBounds.TryPop(out var pending))
             {
@@ -96,13 +95,13 @@ public sealed class ConvexPrismDecomposer
                     bounds);
                 var footprint = ConvexPolygon2d.ComputeEnclosingVertices(
                     bins.GetOutlineCorners(occupiedBounds));
-                HeightFieldSpan layers
-                    = new(occupiedBounds.LayerStart, occupiedBounds.LayerEnd);
-                if (solid.ContainsPrism(footprint, layers))
+                HeightFieldSpan cellZRange
+                    = new(occupiedBounds.CellZStart, occupiedBounds.CellZEnd);
+                if (solid.ContainsPrism(footprint, cellZRange))
                 {
                     splitLeaves.Add((
                         occupiedBounds,
-                        VoxelPrism.Create(grid, footprint, layers)));
+                        VoxelPrism.Create(grid, footprint, cellZRange)));
                     pendingSpanCount = spanStart;
                     continue;
                 }
@@ -120,22 +119,20 @@ public sealed class ConvexPrismDecomposer
                 var lowerSpanEnd = spanEnd;
                 for (var spanIndex = spanStart; spanIndex < spanEnd; spanIndex++)
                 {
-                    var (cell, span) = pendingSpans[spanIndex];
+                    var (column, span) = pendingSpans[spanIndex];
                     var (lowerSpan, upperSpan) = (span, span);
                     if (splitAxis == Axis3d.Z)
-                    {
-                        lowerSpan = span.Intersect(span.LayerStart, splitIndex);
-                        upperSpan = span.Intersect(splitIndex, span.LayerEnd);
-                    }
-                    else if ((splitAxis == Axis3d.X ? cell.X : cell.Y) < splitIndex)
+                        (lowerSpan, upperSpan) = span.Split(splitIndex);
+                    else if ((splitAxis == Axis3d.X ? column.X : column.Y)
+                        < splitIndex)
                         upperSpan = default;
                     else
                         lowerSpan = default;
 
                     if (!lowerSpan.IsEmpty)
-                        pendingSpans[lowerSpanEnd++] = (cell, lowerSpan);
+                        pendingSpans[lowerSpanEnd++] = (column, lowerSpan);
                     if (!upperSpan.IsEmpty)
-                        pendingSpans[upperSpanEnd++] = (cell, upperSpan);
+                        pendingSpans[upperSpanEnd++] = (column, upperSpan);
                 }
                 pendingSpans.AsSpan(spanEnd..lowerSpanEnd)
                     .CopyTo(pendingSpans.AsSpan(upperSpanEnd));
@@ -184,7 +181,7 @@ public sealed class ConvexPrismDecomposer
                     || replacedPrismIndices.Contains(secondPrismIndex)
                     || !region.ContainsPrism(
                         mergedPrism.Footprint,
-                        mergedPrism.Layers))
+                        mergedPrism.CellZRange))
                     continue;
 
                 replacedPrismIndices.Add(firstPrismIndex);
@@ -317,21 +314,21 @@ public sealed class ConvexPrismDecomposer
     }
 }
 
-// Represents voxel bounds with inclusive starts and exclusive ends. Layers run along Z.
+// Represents voxel bounds with inclusive starts and exclusive ends.
 file readonly record struct VoxelBounds(
     int CellXStart,
     int CellXEnd,
     int CellYStart,
     int CellYEnd,
-    int LayerStart,
-    int LayerEnd)
+    int CellZStart,
+    int CellZEnd)
 {
     public (int Start, int End) this[Axis3d axis]
         => axis switch
         {
             Axis3d.X => (CellXStart, CellXEnd),
             Axis3d.Y => (CellYStart, CellYEnd),
-            _ => (LayerStart, LayerEnd)
+            _ => (CellZStart, CellZEnd)
         };
 
     public (VoxelBounds Lower, VoxelBounds Upper) Split(Axis3d axis, int splitIndex)
@@ -341,8 +338,8 @@ file readonly record struct VoxelBounds(
                 this with { CellXStart = splitIndex }),
             Axis3d.Y => (this with { CellYEnd = splitIndex },
                 this with { CellYStart = splitIndex }),
-            _ => (this with { LayerEnd = splitIndex },
-                this with { LayerStart = splitIndex })
+            _ => (this with { CellZEnd = splitIndex },
+                this with { CellZStart = splitIndex })
         };
 }
 
@@ -350,20 +347,20 @@ file readonly record struct VoxelBounds(
 // Volume is the number of covered voxel centers.
 file readonly record struct VoxelPrism(
     Point2d[] Footprint,
-    HeightFieldSpan Layers,
+    HeightFieldSpan CellZRange,
     long Volume)
 {
     public static VoxelPrism Create(
         VoxelGrid grid,
         Point2d[] footprint,
-        HeightFieldSpan layers)
+        HeightFieldSpan cellZRange)
         => new(
             footprint,
-            layers,
-            (long)grid.CountCellsInside(footprint)
-                * (layers.LayerEnd - layers.LayerStart));
+            cellZRange,
+            (long)grid.CountColumnsInside(footprint)
+                * (cellZRange.CellZEnd - cellZRange.CellZStart));
 
-    // Encloses both footprints and layer ranges.
+    // Encloses both footprints and Z ranges.
     public VoxelPrism MergeWith(VoxelPrism other, VoxelGrid grid)
     {
         Span<Point2d> points
@@ -373,7 +370,7 @@ file readonly record struct VoxelPrism(
         return Create(
             grid,
             ConvexPolygon2d.ComputeEnclosingVertices(points),
-            Layers.Union(other.Layers));
+            CellZRange.Union(other.CellZRange));
     }
 
     public ConvexPrism3d ToConvexPrism3d(VoxelGrid grid)
@@ -383,19 +380,19 @@ file readonly record struct VoxelPrism(
             vertices[vertexIndex] = grid.IndexToWorld(Footprint[vertexIndex]);
         return new(
             new(vertices),
-            grid.GetLayerBottomHeight(Layers.LayerStart),
-            grid.GetLayerBottomHeight(Layers.LayerEnd));
+            grid.GetCellMinZ(CellZRange.CellZStart),
+            grid.GetCellMinZ(CellZRange.CellZEnd));
     }
 }
 
 // Stores per-axis occupancy bins for split evaluation. Separate start and end bins let
-// each span update only two layer bins rather than every covered layer.
+// each span update only two Z bins rather than every covered cell.
 file sealed class SplitBins
 {
     private readonly Bin[] _cellXBins;
     private readonly Bin[] _cellYBins;
-    private readonly Bin[] _bottomLayerBins;
-    private readonly Bin[] _topLayerBins;
+    private readonly Bin[] _cellZStartBins;
+    private readonly Bin[] _cellZEndBins;
     private readonly Bin[][] _lowerBins;
     private readonly Bin[][] _upperBins;
     private readonly double[] _lowerExcess;
@@ -406,63 +403,63 @@ file sealed class SplitBins
     {
         _cellXBins = new Bin[grid.CellCountX];
         _cellYBins = new Bin[grid.CellCountY];
-        _bottomLayerBins = new Bin[grid.LayerCount];
-        _topLayerBins = new Bin[grid.LayerCount];
+        _cellZStartBins = new Bin[grid.CellCountZ];
+        _cellZEndBins = new Bin[grid.CellCountZ];
         // Bins for the lower and upper split halves, indexed by axis.
-        _lowerBins = [_cellXBins, _cellYBins, _bottomLayerBins];
-        _upperBins = [_cellXBins, _cellYBins, _topLayerBins];
+        _lowerBins = [_cellXBins, _cellYBins, _cellZStartBins];
+        _upperBins = [_cellXBins, _cellYBins, _cellZEndBins];
         var longestAxisCount = Math.Max(
-            grid.LayerCount,
+            grid.CellCountZ,
             Math.Max(grid.CellCountX, grid.CellCountY));
         _lowerExcess = new double[longestAxisCount];
         _upperExcess = new double[longestAxisCount];
     }
 
     // Bins spans and returns their occupied bounds.
-    public VoxelBounds FillBins(ReadOnlySpan<CellSpan> spans, VoxelBounds bounds)
+    public VoxelBounds FillBins(ReadOnlySpan<ColumnSpan> spans, VoxelBounds bounds)
     {
         _cellXBins.AsSpan(bounds.CellXStart..bounds.CellXEnd).Fill(Bin.Empty);
         _cellYBins.AsSpan(bounds.CellYStart..bounds.CellYEnd).Fill(Bin.Empty);
-        _bottomLayerBins.AsSpan(bounds.LayerStart..bounds.LayerEnd)
+        _cellZStartBins.AsSpan(bounds.CellZStart..bounds.CellZEnd)
             .Fill(Bin.Empty);
-        _topLayerBins.AsSpan(bounds.LayerStart..bounds.LayerEnd)
+        _cellZEndBins.AsSpan(bounds.CellZStart..bounds.CellZEnd)
             .Fill(Bin.Empty);
 
-        foreach (var ((cellX, cellY), (spanLayerStart, spanLayerEnd)) in spans)
+        foreach (var ((cellX, cellY), (spanCellZStart, spanCellZEnd)) in spans)
         {
-            var voxelCount = spanLayerEnd - spanLayerStart;
+            var voxelCount = spanCellZEnd - spanCellZStart;
             _cellXBins[cellX]
-                .Add(voxelCount, cellY, spanLayerStart, spanLayerEnd - 1);
+                .Add(voxelCount, cellY, spanCellZStart, spanCellZEnd - 1);
             _cellYBins[cellY]
-                .Add(voxelCount, cellX, spanLayerStart, spanLayerEnd - 1);
-            // Counts span starts and ends for the layer occupancy sweep.
-            _bottomLayerBins[spanLayerStart].Add(1, cellX, cellY, cellY);
-            _topLayerBins[spanLayerEnd - 1].Add(1, cellX, cellY, cellY);
+                .Add(voxelCount, cellX, spanCellZStart, spanCellZEnd - 1);
+            // Counts span starts and ends for the Z occupancy sweep.
+            _cellZStartBins[spanCellZStart].Add(1, cellX, cellY, cellY);
+            _cellZEndBins[spanCellZEnd - 1].Add(1, cellX, cellY, cellY);
         }
 
         // Counts active spans by subtracting ended spans from started spans.
-        var layerVoxelCount = 0L;
+        var cellZVoxelCount = 0L;
         for (
-            var layerIndex = bounds.LayerStart;
-            layerIndex < bounds.LayerEnd;
-            layerIndex++)
+            var cellZ = bounds.CellZStart;
+            cellZ < bounds.CellZEnd;
+            cellZ++)
         {
-            var endingVoxelCount = _topLayerBins[layerIndex].VoxelCount;
-            layerVoxelCount += _bottomLayerBins[layerIndex].VoxelCount;
-            _bottomLayerBins[layerIndex].VoxelCount = layerVoxelCount;
-            _topLayerBins[layerIndex].VoxelCount = layerVoxelCount;
-            layerVoxelCount -= endingVoxelCount;
+            var endingVoxelCount = _cellZEndBins[cellZ].VoxelCount;
+            cellZVoxelCount += _cellZStartBins[cellZ].VoxelCount;
+            _cellZStartBins[cellZ].VoxelCount = cellZVoxelCount;
+            _cellZEndBins[cellZ].VoxelCount = cellZVoxelCount;
+            cellZVoxelCount -= endingVoxelCount;
         }
 
         var (cellXStart, cellXEnd)
             = FindOccupiedRange(_cellXBins, bounds.CellXStart, bounds.CellXEnd);
         var (cellYStart, cellYEnd)
             = FindOccupiedRange(_cellYBins, bounds.CellYStart, bounds.CellYEnd);
-        var (layerStart, layerEnd) = FindOccupiedRange(
-            _bottomLayerBins,
-            bounds.LayerStart,
-            bounds.LayerEnd);
-        return new(cellXStart, cellXEnd, cellYStart, cellYEnd, layerStart, layerEnd);
+        var (cellZStart, cellZEnd) = FindOccupiedRange(
+            _cellZStartBins,
+            bounds.CellZStart,
+            bounds.CellZEnd);
+        return new(cellXStart, cellXEnd, cellYStart, cellYEnd, cellZStart, cellZEnd);
 
         static (int Start, int End) FindOccupiedRange(
             ReadOnlySpan<Bin> bins,
@@ -506,7 +503,7 @@ file sealed class SplitBins
     }
 
     // Finds the axis-aligned split minimizing empty volume in both bounding boxes.
-    // Ties favor layers, then Y, then X.
+    // Ties favor Z, then Y, then X.
     public (Axis3d Axis, int SplitIndex) FindBestSplit(VoxelBounds bounds)
     {
         var leastExcess = double.MaxValue;
@@ -578,7 +575,7 @@ file sealed class SplitBins
 
     // Stores a slice's voxel count and the index bounds of its spans on the
     // other two axes, First then Second in X, Y, Z order, maxima inclusive.
-    // Layer bins bound only the spans that start or end in their layer.
+    // Z bins bound only the spans that start or end at their Z.
     private record struct Bin(
         long VoxelCount,
         int MinFirstIndex,

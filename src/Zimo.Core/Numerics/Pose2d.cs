@@ -18,8 +18,6 @@ public readonly record struct Pose2d
     // Ensures the default pose has an identity rotation.
     public double CosTheta => Theta == 0d ? 1d : field;
 
-    public static Pose2d Identity => default;
-
     [JsonConstructor]
     public Pose2d(double x, double y, double theta)
     {

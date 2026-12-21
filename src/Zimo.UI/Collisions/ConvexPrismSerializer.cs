@@ -8,8 +8,8 @@ namespace Zimo.UI.Collisions;
 /// JavaScript.
 /// </summary>
 /// <remarks>
-/// Each prism is its vertex count, its vertices as x and y, then its bottom and
-/// top heights.
+/// Each prism is its vertex count, its vertices as x and y, then its minimum
+/// and maximum Z.
 /// </remarks>
 public static class ConvexPrismSerializer
 {
@@ -25,8 +25,8 @@ public static class ConvexPrismSerializer
                 yield return vertex.X;
                 yield return vertex.Y;
             }
-            yield return prism.BottomHeight;
-            yield return prism.TopHeight;
+            yield return prism.MinZ;
+            yield return prism.MaxZ;
         }
     }
 

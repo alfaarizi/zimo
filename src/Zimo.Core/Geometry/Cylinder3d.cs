@@ -8,25 +8,25 @@ public readonly record struct Cylinder3d
 {
     public Circle2d Footprint { get; }
 
-    /// <summary>Gets the bottom height, in meters, positive upward.</summary>
-    public double BottomHeight { get; }
+    /// <summary>Gets the minimum Z, in meters.</summary>
+    public double MinZ { get; }
 
-    /// <summary>Gets the top height, in meters, positive upward.</summary>
-    public double TopHeight { get; }
+    /// <summary>Gets the maximum Z, in meters.</summary>
+    public double MaxZ { get; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Cylinder3d"/> struct.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="bottomHeight"/> is greater than <paramref name="topHeight"/>.
+    /// <paramref name="minZ"/> is greater than <paramref name="maxZ"/>.
     /// </exception>
-    public Cylinder3d(Circle2d footprint, double bottomHeight, double topHeight)
+    public Cylinder3d(Circle2d footprint, double minZ, double maxZ)
     {
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(bottomHeight, topHeight);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(minZ, maxZ);
 
         Footprint = footprint;
-        BottomHeight = bottomHeight;
-        TopHeight = topHeight;
+        MinZ = minZ;
+        MaxZ = maxZ;
     }
     /// <summary>
     /// Tests whether the cylinders overlap or touch, with <paramref name="otherPose"/>
@@ -35,7 +35,7 @@ public readonly record struct Cylinder3d
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Intersects(in Cylinder3d other, in Pose2d otherPose)
     {
-        if (TopHeight < other.BottomHeight || other.TopHeight < BottomHeight)
+        if (MaxZ < other.MinZ || other.MaxZ < MinZ)
             return false;
 
         return Footprint.Intersects(other.Footprint with

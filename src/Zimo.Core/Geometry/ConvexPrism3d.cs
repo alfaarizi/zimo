@@ -5,27 +5,27 @@ public readonly record struct ConvexPrism3d
 {
     public ConvexPolygon2d Footprint { get; }
 
-    /// <summary>Gets the bottom height, in meters, positive upward.</summary>
-    public double BottomHeight { get; }
+    /// <summary>Gets the minimum Z, in meters.</summary>
+    public double MinZ { get; }
 
-    /// <summary>Gets the top height, in meters, positive upward.</summary>
-    public double TopHeight { get; }
+    /// <summary>Gets the maximum Z, in meters.</summary>
+    public double MaxZ { get; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ConvexPrism3d"/> struct.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="bottomHeight"/> is greater than <paramref name="topHeight"/>.
+    /// <paramref name="minZ"/> is greater than <paramref name="maxZ"/>.
     /// </exception>
     public ConvexPrism3d(
         ConvexPolygon2d footprint,
-        double bottomHeight,
-        double topHeight)
+        double minZ,
+        double maxZ)
     {
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(bottomHeight, topHeight);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(minZ, maxZ);
 
         Footprint = footprint;
-        BottomHeight = bottomHeight;
-        TopHeight = topHeight;
+        MinZ = minZ;
+        MaxZ = maxZ;
     }
 }

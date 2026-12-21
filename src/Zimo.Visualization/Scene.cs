@@ -1,5 +1,4 @@
 using Zimo.Core.Geometry;
-using Zimo.Core.Numerics;
 using Zimo.Visualization.Primitives;
 
 namespace Zimo.Visualization;
@@ -93,14 +92,6 @@ public sealed class Scene
             MembershipVersion++;
         Version++;
         ApplyRules();
-    }
-
-    public void SetPose(string id, Pose2d pose)
-    {
-        var primitive = _boxesById[id];
-        var box = primitive.Box;
-        SetBoxes(
-            primitive with { Box = new(pose, box.HalfLength, box.HalfWidth) });
     }
 
     public void SetStyle(string id, VisualStyle style)

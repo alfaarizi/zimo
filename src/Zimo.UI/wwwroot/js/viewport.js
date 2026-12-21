@@ -340,13 +340,13 @@ function createViewport() {
         // the top of a model drawn in its place, as Starlight labels aircraft. The
         // parts of a collider go unlabeled. Based on Unreal and Unity, which draw
         // collision shapes without names.
-        function placeLabel(label, modelHeight, isCollider = false) {
-            label.visible = modelHeight === undefined || !isCollider;
-            if (modelHeight === undefined) {
+        function placeLabel(label, modelMaxZ, isCollider = false) {
+            label.visible = modelMaxZ === undefined || !isCollider;
+            if (modelMaxZ === undefined) {
                 label.position.set(0.5, 0.5, 0);
                 label.center.set(0, 1);
             } else {
-                label.position.set(0, 0, modelHeight);
+                label.position.set(0, 0, modelMaxZ);
                 label.center.set(0.5, 1);
             }
         }
@@ -380,8 +380,7 @@ function createViewport() {
                             url,
                             new Uint8Array(prisms.buffer),
                             new Uint8Array(landingGear.buffer),
-                            x,
-                            y))
+                            { x, y }))
                     .then(JSON.parse);
                 // So that it computes again when next asked.
                 loading.catch(() => collidersByUrl.delete(url));

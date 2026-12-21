@@ -113,30 +113,30 @@ function pushArc(segments, center, radius, startAngle, sweepAngle, z) {
 function pushPrism(
     edgePositions,
     facePositions,
-    { footprint: { vertices }, bottomHeight: bottomZ, topHeight: topZ }) {
+    { footprint: { vertices }, minZ, maxZ }) {
     const [firstVertex] = vertices;
     for (const [vertexIndex, vertex] of vertices.entries()) {
         const nextVertex = vertices[(vertexIndex + 1) % vertices.length];
         edgePositions.push(
-            vertex.x, vertex.y, bottomZ, nextVertex.x, nextVertex.y, bottomZ,
-            vertex.x, vertex.y, topZ, nextVertex.x, nextVertex.y, topZ,
-            vertex.x, vertex.y, bottomZ, vertex.x, vertex.y, topZ);
+            vertex.x, vertex.y, minZ, nextVertex.x, nextVertex.y, minZ,
+            vertex.x, vertex.y, maxZ, nextVertex.x, nextVertex.y, maxZ,
+            vertex.x, vertex.y, minZ, vertex.x, vertex.y, maxZ);
         facePositions?.push(
-            vertex.x, vertex.y, bottomZ,
-            nextVertex.x, nextVertex.y, bottomZ,
-            nextVertex.x, nextVertex.y, topZ,
-            vertex.x, vertex.y, bottomZ,
-            nextVertex.x, nextVertex.y, topZ,
-            vertex.x, vertex.y, topZ);
+            vertex.x, vertex.y, minZ,
+            nextVertex.x, nextVertex.y, minZ,
+            nextVertex.x, nextVertex.y, maxZ,
+            vertex.x, vertex.y, minZ,
+            nextVertex.x, nextVertex.y, maxZ,
+            vertex.x, vertex.y, maxZ);
         // The caps, as fans from the first vertex.
         if (vertexIndex > 0 && vertexIndex < vertices.length - 1) {
             facePositions?.push(
-                firstVertex.x, firstVertex.y, bottomZ,
-                vertex.x, vertex.y, bottomZ,
-                nextVertex.x, nextVertex.y, bottomZ,
-                firstVertex.x, firstVertex.y, topZ,
-                vertex.x, vertex.y, topZ,
-                nextVertex.x, nextVertex.y, topZ);
+                firstVertex.x, firstVertex.y, minZ,
+                vertex.x, vertex.y, minZ,
+                nextVertex.x, nextVertex.y, minZ,
+                firstVertex.x, firstVertex.y, maxZ,
+                vertex.x, vertex.y, maxZ,
+                nextVertex.x, nextVertex.y, maxZ);
         }
     }
 }
@@ -182,7 +182,7 @@ export function createColliderPart(shapes, display) {
             const {
                 mainGearCenter: mainGear,
                 towedGearCenter: towedGear,
-                floorHeight: z
+                floorZ: z
             } = landingGear;
             const halfTrack = getHalfTrack(landingGear);
             const left = {
@@ -215,9 +215,9 @@ export function createColliderPart(shapes, display) {
             if (shapes.landingGear)
                 pushLandingGear(segments, shapes.landingGear);
         } else {
-            for (const { footprint, topHeight } of shapes.boundingCylinders) {
+            for (const { footprint, maxZ } of shapes.boundingCylinders) {
                 const { center, radius } = footprint;
-                pushArc(segments, center, radius, 0, 2 * Math.PI, topHeight);
+                pushArc(segments, center, radius, 0, 2 * Math.PI, maxZ);
             }
         }
         geometry = createGeometry(segments);
@@ -230,13 +230,13 @@ export function createColliderPart(shapes, display) {
     function createLandingGearLabels() {
         const { landingGear, boundingCylinders: [rootCylinder] } = shapes;
         if (!landingGear) {
-            const { footprint: { center }, bottomHeight } = rootCylinder;
+            const { footprint: { center }, minZ } = rootCylinder;
             return [
                 createLabel(
                     'No landing gear found',
                     center.x,
                     center.y,
-                    bottomHeight)
+                    minZ)
             ];
         }
 
@@ -245,7 +245,7 @@ export function createColliderPart(shapes, display) {
             track,
             towedGearCenter: towedGear,
             wheelbase,
-            floorHeight: z
+            floorZ: z
         } = landingGear;
         const halfTrack = getHalfTrack(landingGear);
         return [
@@ -344,7 +344,7 @@ export function setMaxSteerAngle(part, maxSteerAngle) {
         mainGearCenter: mainGear,
         towedGearCenter: towedGear,
         wheelbase,
-        floorHeight: z
+        floorZ: z
     } = landingGear;
     if (maxSteerAngle === null) {
         wedge.add(createLabel(

@@ -144,24 +144,22 @@
     /// The <paramref name="serializedPrisms"/> are as
     /// <see cref="ConvexPrismSerializer"/> serializes them, and the
     /// <paramref name="serializedLandingGear"/> as
-    /// <see cref="LandingGearSerializer"/>. The model point at
-    /// <paramref name="centerX"/> and <paramref name="centerY"/> is drawn at its
-    /// box's center.
+    /// <see cref="LandingGearSerializer"/>. The model point
+    /// <paramref name="center"/> is drawn at its box's center.
     /// </remarks>
     [JSInvokable]
     public string SetModelCollider(
         string url,
         byte[] serializedPrisms,
         byte[] serializedLandingGear,
-        double centerX,
-        double centerY)
+        Point2d center)
     {
         var collider = new CompoundShape(
         [
             .. ConvexPrismSerializer.Deserialize(
                 MemoryMarshal.Cast<byte, double>(serializedPrisms))
         ]);
-        _collisions.SetCollider(url, collider, new(centerX, centerY));
+        _collisions.SetCollider(url, collider, center);
         StateHasChanged();
         return JsonSerializer.Serialize(
             new ColliderShapes(

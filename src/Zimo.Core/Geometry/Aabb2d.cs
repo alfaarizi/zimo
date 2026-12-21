@@ -27,22 +27,4 @@ public readonly record struct Aabb2d
         Min = min;
         Max = max;
     }
-
-    /// <summary>
-    /// Tests whether a point lies inside or on the boundary of the box.
-    /// </summary>
-    public bool Contains(Point2d point)
-        => point.X >= Min.X
-            && point.X <= Max.X
-            && point.Y >= Min.Y
-            && point.Y <= Max.Y;
-
-    /// <summary>
-    /// Tests whether the box overlaps or touches <paramref name="other"/>.
-    /// </summary>
-    public bool Intersects(Aabb2d other)
-        => Min.X <= other.Max.X
-            && Max.X >= other.Min.X
-            && Min.Y <= other.Max.Y
-            && Max.Y >= other.Min.Y;
 }

@@ -8,7 +8,7 @@ namespace Zimo.UI.Collisions;
 /// </summary>
 /// <remarks>
 /// Landing gear is its main gear center as x and y, its track, its towed gear
-/// center as x and y, then its floor height. No landing gear serializes as no
+/// center as x and y, then its floor Z. No landing gear serializes as no
 /// values.
 /// </remarks>
 public static class LandingGearSerializer
@@ -22,7 +22,7 @@ public static class LandingGearSerializer
                 gear.Track,
                 gear.TowedGearCenter.X,
                 gear.TowedGearCenter.Y,
-                gear.FloorHeight
+                gear.FloorZ
             ]
             : [];
 
@@ -33,11 +33,11 @@ public static class LandingGearSerializer
             var track,
             var towedGearX,
             var towedGearY,
-            var floorHeight]
+            var floorZ]
             ? new(
                 new(mainGearX, mainGearY),
                 track,
                 new(towedGearX, towedGearY),
-                floorHeight)
+                floorZ)
             : null;
 }
