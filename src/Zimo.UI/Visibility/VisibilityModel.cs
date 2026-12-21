@@ -1,7 +1,7 @@
 namespace Zimo.UI.Visibility;
 
 /// <summary>
-/// Visibility by scene path: setting a path's visibility sets its
+/// Visibility by scene path, where setting a path's visibility sets its
 /// descendants' too. Paths keep theirs when their objects are removed.
 /// </summary>
 public sealed class VisibilityModel
@@ -26,17 +26,17 @@ public sealed class VisibilityModel
         if (_overrides.Count == 0)
             return true;
 
-        string? current = path;
-        while (current is not null)
+        string? currentPath = path;
+        while (currentPath is not null)
         {
-            if (_overrides.TryGetValue(current, out var visible))
-                return visible;
-            current = ScenePath.GetParent(current);
+            if (_overrides.TryGetValue(currentPath, out var isVisible))
+                return isVisible;
+            currentPath = ScenePath.GetParent(currentPath);
         }
         return true;
     }
 
-    public void SetVisible(string path, bool visible)
+    public void SetVisible(string path, bool isVisible)
     {
         var descendants = _overrides.Keys
                           .Where(key => ScenePath.IsDescendant(key, path))
@@ -45,11 +45,11 @@ public sealed class VisibilityModel
             _overrides.Remove(descendant);
 
         var parent = ScenePath.GetParent(path);
-        var changed = visible == (parent is null || IsVisible(parent))
+        var isChanged = isVisible == (parent is null || IsVisible(parent))
                         ? _overrides.Remove(path)
-                        : _overrides.TryAdd(path, visible);
+                        : _overrides.TryAdd(path, isVisible);
 
-        if (changed || descendants.Count > 0)
+        if (isChanged || descendants.Count > 0)
             Version++;
     }
 }

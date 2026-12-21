@@ -6,7 +6,7 @@ namespace Zimo.UI.Components;
 /// </summary>
 internal sealed class SceneHierarchy(IEnumerable<string>? expandedPaths)
 {
-    private readonly Dictionary<string, SceneNode> _nodes
+    private readonly Dictionary<string, SceneNode> _nodesByPath
         = new(StringComparer.Ordinal);
 
     private readonly HashSet<string> _expandedPaths
@@ -17,7 +17,7 @@ internal sealed class SceneHierarchy(IEnumerable<string>? expandedPaths)
 
     /// <summary>The paths expanded, of the nodes in the tree.</summary>
     public IEnumerable<string> ExpandedPaths
-        => _expandedPaths.Where(_nodes.ContainsKey);
+        => _expandedPaths.Where(_nodesByPath.ContainsKey);
 
     /// <summary>
     /// Incremented when the tree is rebuilt or a node expands or collapses.
@@ -26,48 +26,48 @@ internal sealed class SceneHierarchy(IEnumerable<string>? expandedPaths)
 
     public void Rebuild(IEnumerable<string> ids)
     {
-        _nodes.Clear();
-        _nodes.Add(Root.Path, Root);
+        _nodesByPath.Clear();
+        _nodesByPath.Add(Root.Path, Root);
         Root.Children.Clear();
         foreach (var id in ids)
-            GetOrAdd(id);
+            GetOrAddNode(id);
         Version++;
+
+        SceneNode GetOrAddNode(string path)
+        {
+            if (_nodesByPath.TryGetValue(path, out var node))
+                return node;
+
+            // Only the root has no parent, and it is always present.
+            var parent = GetOrAddNode(ScenePath.GetParent(path)!);
+            node = new(path, ScenePath.GetName(path), parent);
+
+            _nodesByPath.Add(path, node);
+            parent.Children.Add(node);
+
+            return node;
+        }
     }
 
     public bool IsExpanded(SceneNode node)
         => node.Children.Count > 0 && _expandedPaths.Contains(node.Path);
 
-    public void SetExpanded(SceneNode node, bool expanded)
+    public void SetExpanded(SceneNode node, bool isExpanded)
     {
         if (node.Children.Count == 0)
             return;
-        var changed = expanded
+        var isChanged = isExpanded
                         ? _expandedPaths.Add(node.Path)
                         : _expandedPaths.Remove(node.Path);
-        if (changed)
+        if (isChanged)
             Version++;
     }
 
     public void ExpandAncestors(string path)
     {
-        if (!_nodes.TryGetValue(path, out var node))
+        if (!_nodesByPath.TryGetValue(path, out var node))
             return;
         for (var parent = node.Parent; parent is not null; parent = parent.Parent)
             SetExpanded(parent, true);
-    }
-
-    private SceneNode GetOrAdd(string path)
-    {
-        if (_nodes.TryGetValue(path, out var node))
-            return node;
-
-        // Only the root has no parent, and it is always present.
-        var parent = GetOrAdd(ScenePath.GetParent(path)!);
-        node = new(path, ScenePath.GetName(path), parent);
-
-        _nodes.Add(path, node);
-        parent.Children.Add(node);
-
-        return node;
     }
 }

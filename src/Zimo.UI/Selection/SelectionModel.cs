@@ -4,7 +4,7 @@ namespace Zimo.UI.Selection;
 
 public sealed class SelectionModel(Scene scene)
 {
-    private readonly HashSet<string> _ids
+    private readonly HashSet<string> _selectedIds
         = new(StringComparer.Ordinal);
 
     private string? _activeId;
@@ -19,7 +19,7 @@ public sealed class SelectionModel(Scene scene)
         get
         {
             Reconcile();
-            return _ids;
+            return _selectedIds;
         }
     }
 
@@ -45,8 +45,8 @@ public sealed class SelectionModel(Scene scene)
     }
 
     /// <summary>
-    /// Applies <paramref name="operation"/>
-    /// to the <paramref name="ids"/> in the scene.
+    /// Applies <paramref name="operation"/> to the <paramref name="ids"/> in the
+    /// scene.
     /// </summary>
     /// <returns>Whether the selection changed.</returns>
     public bool Select(
@@ -56,40 +56,40 @@ public sealed class SelectionModel(Scene scene)
     {
         Reconcile();
 
-        var changed = false;
+        var isChanged = false;
 
         if (operation == SelectionOperation.Replace)
         {
-            var selection = ids
+            var selectedIds = ids
                             .Where(scene.Contains)
                             .ToHashSet(StringComparer.Ordinal);
-            if (!_ids.SetEquals(selection))
+            if (!_selectedIds.SetEquals(selectedIds))
             {
-                _ids.Clear();
-                _ids.UnionWith(selection);
-                changed = true;
+                _selectedIds.Clear();
+                _selectedIds.UnionWith(selectedIds);
+                isChanged = true;
             }
         }
         else
         {
             foreach (var id in ids.Where(scene.Contains))
-                changed |= operation == SelectionOperation.Add
-                            ? _ids.Add(id)
-                            : _ids.Remove(id) || _ids.Add(id);
+                isChanged |= operation == SelectionOperation.Add
+                            ? _selectedIds.Add(id)
+                            : _selectedIds.Remove(id) || _selectedIds.Add(id);
         }
 
-        if (activeId is null || !_ids.Contains(activeId))
+        if (activeId is null || !_selectedIds.Contains(activeId))
             activeId = operation != SelectionOperation.Replace
                         && _activeId is not null
-                        && _ids.Contains(_activeId) ? _activeId : null;
+                        && _selectedIds.Contains(_activeId) ? _activeId : null;
 
-        changed |= activeId != _activeId;
+        isChanged |= activeId != _activeId;
         _activeId = activeId;
 
-        if (changed)
+        if (isChanged)
             _version++;
 
-        return changed;
+        return isChanged;
     }
 
     public bool SelectAll()
@@ -102,10 +102,10 @@ public sealed class SelectionModel(Scene scene)
 
         _membershipVersion = scene.MembershipVersion;
 
-        if (_ids.RemoveWhere(id => !scene.Contains(id)) == 0)
+        if (_selectedIds.RemoveWhere(id => !scene.Contains(id)) == 0)
             return;
 
-        if (_activeId is not null && !_ids.Contains(_activeId))
+        if (_activeId is not null && !_selectedIds.Contains(_activeId))
             _activeId = null;
 
         _version++;

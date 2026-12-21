@@ -6,7 +6,7 @@ namespace Zimo.Visualization;
 
 public sealed class Scene
 {
-    private OrderedDictionary<string, BoxPrimitive> _boxes
+    private OrderedDictionary<string, BoxPrimitive> _boxesById
         = new(StringComparer.Ordinal);
     private readonly List<Action<Scene>> _rules = [];
     private bool _isApplyingRules;
@@ -15,7 +15,7 @@ public sealed class Scene
     public static VisualStyle DefaultStyle { get; } = new(0x527da5);
 
     public IReadOnlyList<BoxPrimitive> Boxes
-        => _boxes.Values;
+        => _boxesById.Values;
 
     /// <summary>Incremented by every change.</summary>
     public long Version { get; private set; }
@@ -26,13 +26,13 @@ public sealed class Scene
     public long MembershipVersion { get; private set; }
 
     public BoxPrimitive this[string id]
-        => _boxes[id];
+        => _boxesById[id];
 
     public bool Contains(string id)
-        => _boxes.ContainsKey(id);
+        => _boxesById.ContainsKey(id);
 
     public bool TryGetBox(string id, out BoxPrimitive box)
-        => _boxes.TryGetValue(id, out box);
+        => _boxesById.TryGetValue(id, out box);
 
     public void SetBox(string id, Obb2d box, VisualStyle? style = null)
     {
@@ -59,11 +59,22 @@ public sealed class Scene
         foreach (var box in boxes)
             ArgumentException.ThrowIfNullOrEmpty(box.Id, nameof(boxes));
 
-        var version = Version;
+        var versionBefore = Version;
         foreach (var box in boxes)
             Set(box);
-        if (Version != version)
+        if (Version != versionBefore)
             ApplyRules();
+
+        void Set(BoxPrimitive primitive)
+        {
+            if (_boxesById.TryAdd(primitive.Id, primitive, out var boxIndex))
+                MembershipVersion++;
+            else if (_boxesById.GetAt(boxIndex).Value == primitive)
+                return;
+            else
+                _boxesById.SetAt(boxIndex, primitive);
+            Version++;
+        }
     }
 
     /// <summary>
@@ -71,20 +82,20 @@ public sealed class Scene
     /// </summary>
     public void ReplaceBoxes(ReadOnlySpan<BoxPrimitive> boxes)
     {
-        var replacement = new OrderedDictionary<string, BoxPrimitive>(
+        var boxesById = new OrderedDictionary<string, BoxPrimitive>(
             boxes.Length, StringComparer.Ordinal);
         foreach (var box in boxes)
         {
             ArgumentException.ThrowIfNullOrEmpty(box.Id, nameof(boxes));
-            replacement.Add(box.Id, box);
+            boxesById.Add(box.Id, box);
         }
 
-        var sameIds = _boxes.Keys.SequenceEqual(replacement.Keys);
-        if (sameIds && _boxes.Values.SequenceEqual(replacement.Values))
+        var hasSameIds = _boxesById.Keys.SequenceEqual(boxesById.Keys);
+        if (hasSameIds && _boxesById.Values.SequenceEqual(boxesById.Values))
             return;
 
-        _boxes = replacement;
-        if (!sameIds)
+        _boxesById = boxesById;
+        if (!hasSameIds)
             MembershipVersion++;
         Version++;
         ApplyRules();
@@ -92,14 +103,14 @@ public sealed class Scene
 
     public void SetPose(string id, Pose2d pose)
     {
-        var primitive = _boxes[id];
+        var primitive = _boxesById[id];
         var box = primitive.Box;
         SetBoxes(
             primitive with { Box = new(pose, box.HalfLength, box.HalfWidth) });
     }
 
     public void SetStyle(string id, VisualStyle style)
-        => SetBoxes(_boxes[id] with { Style = style });
+        => SetBoxes(_boxesById[id] with { Style = style });
 
     /// <summary>
     /// Adds a rule, to apply now and after every change but those of rules,
@@ -114,7 +125,7 @@ public sealed class Scene
 
     public bool Remove(string id)
     {
-        if (!_boxes.Remove(id))
+        if (!_boxesById.Remove(id))
             return false;
         MembershipVersion++;
         Version++;
@@ -126,21 +137,10 @@ public sealed class Scene
     public void Clear()
     {
         _rules.Clear();
-        if (_boxes.Count == 0)
+        if (_boxesById.Count == 0)
             return;
-        _boxes.Clear();
+        _boxesById.Clear();
         MembershipVersion++;
-        Version++;
-    }
-
-    private void Set(BoxPrimitive primitive)
-    {
-        if (_boxes.TryAdd(primitive.Id, primitive, out var index))
-            MembershipVersion++;
-        else if (_boxes.GetAt(index).Value == primitive)
-            return;
-        else
-            _boxes.SetAt(index, primitive);
         Version++;
     }
 

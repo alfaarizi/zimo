@@ -3,6 +3,10 @@ using Zimo.Core.Numerics;
 
 namespace Zimo.Core.Geometry;
 
+/// <summary>
+/// Represents an oriented 2D box with length along its local Y-axis 
+/// and width along its local X-axis.
+/// </summary>
 public readonly record struct Obb2d
 {
     public Pose2d Pose { get; }
@@ -25,9 +29,12 @@ public readonly record struct Obb2d
         HalfWidth = halfWidth;
     }
 
+    /// <summary>
+    /// Tests whether a point lies inside or on the boundary of the box.
+    /// </summary>
     public bool Contains(Point2d point)
     {
-        var local = Pose.TransformPointInverse(point);
+        var local = Pose.InverseTransformPoint(point);
         return Math.Abs(local.X) <= HalfWidth
                 && Math.Abs(local.Y) <= HalfLength;
     }
@@ -43,24 +50,32 @@ public readonly record struct Obb2d
             new(Pose.X + halfExtentX, Pose.Y + halfExtentY));
     }
 
+    /// <summary>
+    /// Tests whether the box overlaps or touches <paramref name="other"/>.
+    /// </summary>
     public bool Intersects(Obb2d other)
     {
-        var dx = other.Pose.X - Pose.X;
-        var dy = other.Pose.Y - Pose.Y;
-        var absCosDelta = Math.Abs(
-            Pose.CosTheta * other.Pose.CosTheta
-            + Pose.SinTheta * other.Pose.SinTheta);
-        var absSinDelta = Math.Abs(
-            Pose.CosTheta * other.Pose.SinTheta
-            - Pose.SinTheta * other.Pose.CosTheta);
+        var relativePose = Pose.InverseTransformPose(other.Pose);
+        var centerInOtherFrame
+            = other.Pose.InverseTransformPoint(new(Pose.X, Pose.Y));
+        var absCosDelta = Math.Abs(relativePose.CosTheta);
+        var absSinDelta = Math.Abs(relativePose.SinTheta);
         return
-            Math.Abs(dx * Pose.SinTheta + dy * Pose.CosTheta)
-                <= HalfLength + other.HalfLength * absCosDelta + other.HalfWidth * absSinDelta
-            && Math.Abs(dx * Pose.CosTheta - dy * Pose.SinTheta)
-                <= HalfWidth + other.HalfLength * absSinDelta + other.HalfWidth * absCosDelta
-            && Math.Abs(dx * other.Pose.SinTheta + dy * other.Pose.CosTheta)
-                <= other.HalfLength + HalfLength * absCosDelta + HalfWidth * absSinDelta
-            && Math.Abs(dx * other.Pose.CosTheta - dy * other.Pose.SinTheta)
-                <= other.HalfWidth + HalfLength * absSinDelta + HalfWidth * absCosDelta;
+            Math.Abs(relativePose.Y)
+                <= HalfLength
+                    + other.HalfLength * absCosDelta
+                    + other.HalfWidth * absSinDelta
+            && Math.Abs(relativePose.X)
+                <= HalfWidth
+                    + other.HalfLength * absSinDelta
+                    + other.HalfWidth * absCosDelta
+            && Math.Abs(centerInOtherFrame.Y)
+                <= other.HalfLength
+                    + HalfLength * absCosDelta
+                    + HalfWidth * absSinDelta
+            && Math.Abs(centerInOtherFrame.X)
+                <= other.HalfWidth
+                    + HalfLength * absSinDelta
+                    + HalfWidth * absCosDelta;
     }
 }

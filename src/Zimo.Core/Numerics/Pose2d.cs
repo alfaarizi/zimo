@@ -2,22 +2,21 @@ using System.Text.Json.Serialization;
 
 namespace Zimo.Core.Numerics;
 
-/// <summary>
-/// Represents a pose in 2D space.
-/// </summary>
+/// <summary>Represents a pose in 2D space.</summary>
+/// <remarks>
+/// Theta is measured in radians, positive counterclockwise from above in the
+/// scene's -Z-up frame (+X toward -Y).
+/// </remarks>
 public readonly record struct Pose2d
 {
-
     public double X { get; init; }
     public double Y { get; init; }
     public double Theta { get; }
-    
+
     public double SinTheta { get; }
+    // Ensures the default pose has an identity rotation.
     public double CosTheta => Theta == 0d ? 1d : field;
 
-    /// <summary>
-    /// Gets the identity pose (0, 0, 0).
-    /// </summary>
     public static Pose2d Identity => default;
 
     [JsonConstructor]
@@ -31,11 +30,23 @@ public readonly record struct Pose2d
             : Math.SinCos(theta);
     }
 
-    /// <summary>
-    /// Transforms a point from local coordinates to world coordinates using this pose.
-    /// </summary>
-    /// <param name="point">The point in local coordinates.</param>
-    /// <returns>The point in world coordinates.</returns>
+    // Reuses the composed rotation without calling Math.SinCos.
+    // Based on Box2D's b2InvMulRot.
+    private Pose2d(
+        double x,
+        double y,
+        double theta,
+        double sinTheta,
+        double cosTheta)
+    {
+        X = x;
+        Y = y;
+        Theta = theta;
+        SinTheta = sinTheta;
+        CosTheta = cosTheta;
+    }
+
+    /// <summary>Transforms a point from local to world coordinates.</summary>
     public Point2d TransformPoint(Point2d point)
     {
         return new(
@@ -43,17 +54,38 @@ public readonly record struct Pose2d
             Y - SinTheta * point.X + CosTheta * point.Y);
     }
 
-    /// <summary>
-    /// Transforms a point from world coordinates to local coordinates using this pose.
-    /// </summary>
-    /// <param name="point">The point in world coordinates.</param>
-    /// <returns>The point in local coordinates.</returns>
-    public Point2d TransformPointInverse(Point2d point)
+    /// <summary>Transforms a point from world to local coordinates.</summary>
+    /// <remarks>Based on Unity's Transform.InverseTransformPoint.</remarks>
+    public Point2d InverseTransformPoint(Point2d point)
     {
-        var dx = point.X - X;
-        var dy = point.Y - Y;
+        var deltaX = point.X - X;
+        var deltaY = point.Y - Y;
         return new(
-            CosTheta * dx - SinTheta * dy,
-            SinTheta * dx + CosTheta * dy);
+            CosTheta * deltaX - SinTheta * deltaY,
+            SinTheta * deltaX + CosTheta * deltaY);
+    }
+
+    /// <summary>Transforms a pose from world to local coordinates.</summary>
+    /// <remarks>Based on Box2D's b2InvMulTransforms.</remarks>
+    public Pose2d InverseTransformPose(Pose2d pose)
+    {
+        var (x, y) = InverseTransformPoint(new(pose.X, pose.Y));
+        return new(
+            x,
+            y,
+            pose.Theta - Theta,
+            CosTheta * pose.SinTheta - SinTheta * pose.CosTheta,
+            CosTheta * pose.CosTheta + SinTheta * pose.SinTheta);
+    }
+
+    /// <summary>
+    /// Moves the pose with a frame from <paramref name="before"/> to
+    /// <paramref name="after"/>, preserving its relative pose.
+    /// </summary>
+    public Pose2d MoveWith(Pose2d before, Pose2d after)
+    {
+        var (x, y) = after.TransformPoint(
+            before.InverseTransformPoint(new(X, Y)));
+        return new(x, y, Theta + (after.Theta - before.Theta));
     }
 }

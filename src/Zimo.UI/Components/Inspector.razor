@@ -1,4 +1,5 @@
 @using System.Globalization
+@using System.Text.RegularExpressions
 @using Zimo.UI.Editing
 @using Zimo.UI.Selection
 @using Zimo.Visualization
@@ -8,19 +9,26 @@
 {
     var ids = Selection.SelectedIds;
 
-    @* A change event commits a field, ending the step its edits merge into. *@
-    <section class="inspector"
-             aria-label="Inspector"
-             @onchange="() => _commits++">
+    <section class="inspector" aria-label="Inspector">
         <h2 class="header">Inspector</h2>
         <div class="subject">
             @(ids.Count == 1 ? ids.First() : $"{ids.Count} objects")
         </div>
-        @Fields(Field.Primitive, [.. ids.Select(id => (object)Scene[id])])
+        @Fields(EditableProperty.Primitive, [.. ids.Select(id => (object)Scene[id])])
         @if (Scene.CanAddCollider(ids))
         {
-            <button type="button" class="action" @onclick="AddColliders">
+            <button type="button"
+                    class="action"
+                    @onclick="() => AddParts(Scene.AddColliders)">
                 Add Collider
+            </button>
+        }
+        @if (Scene.CanAddLandingGear(ids))
+        {
+            <button type="button"
+                    class="action"
+                    @onclick="() => AddParts(Scene.AddLandingGear)">
+                Add Landing Gear
             </button>
         }
     </section>
@@ -32,8 +40,8 @@
     // How each type of value but enums is read. Colors are 0xRRGGBB.
     private static readonly Dictionary<Type, Func<string, object?>> Parsers = new()
     {
-        [typeof(double)] = text => double.TryParse(
-            text, NumberStyles.Float, Invariant, out var value) ? value : null,
+        [typeof(double)] = ParseDouble,
+        [typeof(double?)] = ParseDouble,
         [typeof(int)] = text => int.TryParse(
             text, NumberStyles.Float, Invariant, out var value) ? value : null,
         [typeof(uint)] = text => uint.TryParse(
@@ -42,6 +50,9 @@
             Invariant,
             out var value) ? value : null
     };
+
+    // Between a name's words, where a long name may wrap.
+    private static readonly Regex CamelCaseWordStart = new("(?<=[a-z])(?=[A-Z])");
 
     [Parameter, EditorRequired]
     public Scene Scene { get; set; } = null!;
@@ -55,118 +66,146 @@
     [Parameter]
     public EventCallback SceneChanged { get; set; }
 
-    // The field last given an invalid value, and for which selection.
-    private (Field, long)? _invalid;
+    // The property last given an invalid value, and for which selection.
+    private (EditableProperty Property, long SelectionVersion)? _invalidInput;
 
-    private int _commits;
+    // A change event commits an input, ending the step its edits merge into.
+    // Blazor does not bubble it, so each input counts its own.
+    private int _commitCount;
 
-    // The fields that all the owners have, those of each record in a fieldset.
-    private RenderFragment Fields(Field owner, IReadOnlyList<object> owners)
-        => @<text>
-            @foreach (var field in owner.Fields.Where(
-                field => owners.All(value => Has(value, field))))
+    // Inputs for the properties that all the owners have, those of each record
+    // in a fieldset.
+    private RenderFragment Fields(
+        EditableProperty owner,
+        IReadOnlyList<object> owners)
+    {
+        return @<text>
+            @foreach (var property in owner.Properties.Where(
+                property => owners.All(value => HasProperty(value, property))))
             {
-                var values = owners.Select(field.Get);
-                if (field.Fields.Count > 0)
+                var values = owners.Select(property.Get);
+                if (property.Properties.Count > 0)
                 {
                     <fieldset>
-                        <legend>@field.Name</legend>
-                        @Fields(field, [.. values])
+                        <legend>@property.Name</legend>
+                        @Fields(property, [.. values])
                     </fieldset>
                 }
-                else if (field.Type.IsEnum || Parsers.ContainsKey(field.Type))
+                else if (property.Type.IsEnum || Parsers.ContainsKey(property.Type))
                 {
-                    @Input(field, values)
+                    @Input(property, values)
                 }
             }
         </text>;
 
-    private RenderFragment Input(Field field, IEnumerable<object> values)
+        // Whether an owner has a property. A model draws in place of its box, so
+        // without the box's fill, and a mesh in its own colors. What a model
+        // draws is set by Add Collider and Add Landing Gear. Only landing gear
+        // steers.
+        static bool HasProperty(object owner, EditableProperty property)
+            => owner switch
+            {
+                BoxPrimitive box
+                    => property.Name != nameof(BoxPrimitive.MaxSteerAngle)
+                        || box.Style.Display == ModelDisplayMode.LandingGear,
+                VisualStyle style => property.Name switch
+                {
+                    nameof(VisualStyle.Color) => style is not
+                    {
+                        Model: not null,
+                        Display: ModelDisplayMode.Mesh
+                    },
+                    nameof(VisualStyle.FillMode) => style.Model is null,
+                    nameof(VisualStyle.Display) => false,
+                    _ => true
+                },
+                _ => true
+            };
+    }
+
+    private RenderFragment Input(
+        EditableProperty property,
+        IEnumerable<object> values)
     {
-        // The value that they all have, if they agree.
-        var value = values.Distinct().Take(2).ToList() is [var shared]
-            ? shared
-            : null;
-        var invalid = _invalid == (field, Selection.Version) ? "true" : null;
+        // The value that they all have, if they agree, which may be null.
+        var distinctValues = values.Distinct().Take(2).ToList();
+        var value = distinctValues is [var sharedValue] ? sharedValue : null;
+        var ariaInvalid
+            = _invalidInput == (property, Selection.Version) ? "true" : null;
 
         return @<label>
-            <span>@field.Name</span>
-            @if (field.Type.IsEnum)
+            <span>
+                @((MarkupString)CamelCaseWordStart.Replace(property.Name, "<wbr>"))
+            </span>
+            @if (property.Type.IsEnum)
             {
                 <select value="@(Format(value) ?? "")"
-                        aria-invalid="@invalid"
-                        @onchange="e => Edit(field, e)">
+                        aria-invalid="@ariaInvalid"
+                        @onchange="e =>
+                        {
+                            _commitCount++;
+                            return Edit(property, e);
+                        }">
                     <option value="" hidden>Mixed</option>
-                    @foreach (var name in Enum.GetNames(field.Type))
+                    @foreach (var name in Enum.GetNames(property.Type))
                     {
                         <option>@name</option>
                     }
                 </select>
             }
-            else if (field.Type == typeof(uint))
+            else if (property.Type == typeof(uint))
             {
                 <input type="color"
                        class="@(value is null ? "mixed" : null)"
                        value="@Format(value)"
-                       aria-invalid="@invalid"
-                       @oninput="e => Edit(field, e)" />
+                       aria-invalid="@ariaInvalid"
+                       @oninput="e => Edit(property, e)"
+                       @onchange="() => _commitCount++" />
             }
             else
             {
                 <input type="number"
                        step="any"
                        value="@Format(value)"
-                       placeholder="@(value is null ? "Mixed" : null)"
-                       aria-invalid="@invalid"
-                       @oninput="e => Edit(field, e)" />
+                       placeholder="@(distinctValues.Count > 1 ? "Mixed" : null)"
+                       aria-invalid="@ariaInvalid"
+                       @oninput="e => Edit(property, e)"
+                       @onchange="() => _commitCount++" />
             }
         </label>;
+
+        static string? Format(object? value) => value switch
+        {
+            null => null,
+            // 0, not -0, for what rounds to it.
+            double number => number.ToString("0.###;-0.###;0", Invariant),
+            uint color => $"#{color:x6}",
+            _ => Convert.ToString(value, Invariant)
+        };
     }
 
-    private static string? Format(object? value) => value switch
-    {
-        null => null,
-        // 0, not -0, for what rounds to it.
-        double x => x.ToString("0.###;-0.###;0", Invariant),
-        uint color => $"#{color:x6}",
-        _ => Convert.ToString(value, Invariant)
-    };
+    private static object? ParseDouble(string text)
+        => double.TryParse(text, NumberStyles.Float, Invariant, out var value)
+            ? value
+            : null;
 
-    // Whether an owner has a field. A model draws in place of its box, so
-    // without the box's fill, and a mesh in its own colors. What a model draws
-    // is set by Add Collider.
-    private static bool Has(object owner, Field field)
-        => owner is not VisualStyle style || field.Name switch
-        {
-            nameof(VisualStyle.Color)
-                => style is not { Model: not null, Display: ModelDisplay.Mesh },
-            nameof(VisualStyle.FillMode) => style.Model is null,
-            nameof(VisualStyle.Display) => false,
-            _ => true
-        };
-
-    private static object? Parse(Type type, string text)
-        => type.IsEnum
-            ? Enum.TryParse(type, text, out var value) ? value : null
-            : Parsers[type](text);
-
-    // Selects the new colliders' prisms, the first active.
-    private Task AddColliders()
+    // Selects the new parts, the first active.
+    private Task AddParts(Func<IEnumerable<string>, string[]> addParts)
     {
         string[] ids = [];
-        History.Record(() => ids = Scene.AddColliders(Selection.SelectedIds));
+        History.Record(() => ids = addParts(Selection.SelectedIds));
         Selection.Select(ids, SelectionOperation.Replace, ids[0]);
         return SceneChanged.InvokeAsync();
     }
 
-    private Task Edit(Field field, ChangeEventArgs e)
+    private Task Edit(EditableProperty property, ChangeEventArgs e)
     {
         // Empty while the text is not yet a number, as "-" is.
         if (e.Value is not string { Length: > 0 } text)
             return Task.CompletedTask;
 
-        _invalid = (field, Selection.Version);
-        if (Parse(field.Type, text) is not { } value)
+        _invalidInput = (property, Selection.Version);
+        if (Parse(property.Type, text) is not { } value)
             return Task.CompletedTask;
 
         try
@@ -174,8 +213,8 @@
             History.Record(
                 () => Scene.Edit(
                     Selection.SelectedIds,
-                    box => (BoxPrimitive)field.Set(box, value)),
-                (field, _commits));
+                    box => (BoxPrimitive)property.Set(box, value)),
+                (property, _commitCount));
         }
         // Refused by its record.
         catch (ArgumentException)
@@ -185,8 +224,13 @@
 
         // Still invalid if a rule overrides it.
         if (Selection.SelectedIds.All(
-                id => field.Set(Scene[id], value).Equals(Scene[id])))
-            _invalid = null;
+                id => property.Set(Scene[id], value).Equals(Scene[id])))
+            _invalidInput = null;
         return SceneChanged.InvokeAsync();
+
+        static object? Parse(Type type, string text)
+            => type.IsEnum
+                ? Enum.TryParse(type, text, out var value) ? value : null
+                : Parsers[type](text);
     }
 }

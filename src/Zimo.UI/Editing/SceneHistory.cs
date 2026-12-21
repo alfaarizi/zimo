@@ -8,17 +8,17 @@ namespace Zimo.UI.Editing;
 /// </summary>
 public sealed class SceneHistory(Scene scene)
 {
-    private const int Capacity = 100;
+    private const int MaxUndoStepCount = 100;
 
-    private readonly List<BoxPrimitive[]> _undo = [];
-    private readonly List<BoxPrimitive[]> _redo = [];
+    private readonly List<BoxPrimitive[]> _undoSnapshots = [];
+    private readonly List<BoxPrimitive[]> _redoSnapshots = [];
     private object? _mergeKey;
 
     public bool CanUndo
-        => _undo.Count > 0;
+        => _undoSnapshots.Count > 0;
 
     public bool CanRedo
-        => _redo.Count > 0;
+        => _redoSnapshots.Count > 0;
 
     /// <summary>
     /// Makes <paramref name="change"/> a step to undo, merged into the step
@@ -38,28 +38,31 @@ public sealed class SceneHistory(Scene scene)
         if (scene.Boxes.SequenceEqual(before))
             return;
 
-        if (_undo.Count == Capacity)
-            _undo.RemoveAt(0);
-        _undo.Add(before);
-        _redo.Clear();
+        if (_undoSnapshots.Count == MaxUndoStepCount)
+            _undoSnapshots.RemoveAt(0);
+        _undoSnapshots.Add(before);
+        _redoSnapshots.Clear();
         _mergeKey = mergeKey;
     }
 
     public void Undo()
-        => Step(_undo, _redo);
+        => Step(_undoSnapshots, _redoSnapshots);
 
     public void Redo()
-        => Step(_redo, _undo);
+        => Step(_redoSnapshots, _undoSnapshots);
 
-    // Restores the last snapshot of from, saving the scene's in to.
-    private void Step(List<BoxPrimitive[]> from, List<BoxPrimitive[]> to)
+    // Restores the last of restoredSnapshots, saving the scene's to
+    // savedSnapshots.
+    private void Step(
+        List<BoxPrimitive[]> restoredSnapshots,
+        List<BoxPrimitive[]> savedSnapshots)
     {
-        if (from.Count == 0)
+        if (restoredSnapshots.Count == 0)
             return;
 
-        to.Add([.. scene.Boxes]);
-        scene.ReplaceBoxes(from[^1]);
-        from.RemoveAt(from.Count - 1);
+        savedSnapshots.Add([.. scene.Boxes]);
+        scene.ReplaceBoxes(restoredSnapshots[^1]);
+        restoredSnapshots.RemoveAt(restoredSnapshots.Count - 1);
         _mergeKey = null;
     }
 }

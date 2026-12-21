@@ -9,9 +9,9 @@ import {
 } from './three.js';
 
 // By url, as promises.
-const assets = new Map();
+const assetsByUrl = new Map();
 
-// For STL, which has no materials: matte and neutral, as Starlight draws
+// For STL, which has no materials, matte and neutral, as Starlight draws
 // aircraft, or in the file's colors if it has any.
 export const material = new THREE.MeshStandardMaterial({
     color: 0xdde2e8,
@@ -32,28 +32,28 @@ const fileLoader = new THREE.FileLoader().setResponseType('arraybuffer');
 // Imported models are kept by the browser for reloads, at urls naming their
 // content by its SHA-256 digest, as RFC 6920 does.
 const STORED_URL_PREFIX = 'ni:///sha-256;';
-// Colliders of stored models are kept too, under this version of the
-// decomposition, so a changed decomposition computes them again.
-const COLLIDER_VERSION = 2;
+// Colliders of stored models are kept too, under this version of how they are
+// built, so a changed build computes them again.
+const COLLIDER_VERSION = 4;
 // A database per store, so adding a store upgrades no database that a tab of
 // an older version holds open, which would wait until that tab closes.
 const DATABASE_NAMES = { models: 'zimo', colliders: 'zimo-colliders' };
-const databases = {};
-
-function openDatabase(storeName) {
-    databases[storeName] ??= new Promise((resolve, reject) => {
-        const request = indexedDB.open(DATABASE_NAMES[storeName]);
-        request.onupgradeneeded = () =>
-            request.result.createObjectStore(storeName);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-    });
-    return databases[storeName];
-}
+const databasesByStoreName = {};
 
 // Runs operation on a store, the models' unless named, giving its request's
 // result once committed.
 async function transact(mode, operation, storeName = 'models') {
+    function openDatabase(storeName) {
+        databasesByStoreName[storeName] ??= new Promise((resolve, reject) => {
+            const request = indexedDB.open(DATABASE_NAMES[storeName]);
+            request.onupgradeneeded = () =>
+                request.result.createObjectStore(storeName);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+        return databasesByStoreName[storeName];
+    }
+
     const transaction = (await openDatabase(storeName))
         .transaction(storeName, mode);
     const request = operation(transaction.objectStore(storeName));
@@ -64,100 +64,94 @@ async function transact(mode, operation, storeName = 'models') {
     });
 }
 
-async function store(file) {
-    const digest = new Uint8Array(
-        await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
-    const url = STORED_URL_PREFIX
-        + digest.toBase64({ alphabet: 'base64url', omitPadding: true });
-    await transact('readwrite', models => models.put(file, url));
-    return url;
-}
-
-async function read(url) {
-    const file = await transact('readonly', models => models.get(url));
-    if (!file)
-        throw new Error('The model is no longer stored.');
-    return file.arrayBuffer();
-}
-
-// By how binary or JSON glTF begins, as STL has no signature.
-function isGltf(data) {
-    return /^\s*(glTF|\{)/.test(new TextDecoder().decode(data.slice(0, 16)));
-}
-
-// From +Y up and +Z forward.
-async function parseGltf(data, url) {
-    const { scene, scenes } = await gltfLoader.parseAsync(
-        data, THREE.LoaderUtils.extractUrlBase(url));
-    const model = scene ?? scenes[0];
-    model.rotation.set(Math.PI / 2, 0, Math.PI);
-    return model;
-}
-
-// In the scene's units and axes, as STL has none of its own.
-function parseStl(data) {
-    const geometry = stlLoader.parse(data);
-    // By the winding, as files' normals are often zero.
-    geometry.computeVertexNormals();
-    return new THREE.Mesh(
-        geometry, geometry.hasColors ? coloredMaterial : material);
-}
-
-// The triangles of every mesh in root, in root's frame. Vertices are x, y
-// and z, and triangles are triples of vertex indices.
-function extractMesh(root) {
-    const meshes = [];
-    root.updateMatrixWorld(true);
-    root.traverse(node => {
-        if (node.isMesh)
-            meshes.push(node);
-    });
-
-    let vertexCount = 0;
-    let indexCount = 0;
-    for (const { geometry: { index, attributes: { position } } } of meshes) {
-        vertexCount += position.count;
-        indexCount += index?.count ?? position.count;
-    }
-
-    const positions = new Float64Array(3 * vertexCount);
-    const indices = new Int32Array(indexCount);
-    const vertex = new THREE.Vector3();
-    let vertexOffset = 0;
-    let indexOffset = 0;
-    for (const mesh of meshes) {
-        const { index, attributes: { position } } = mesh.geometry;
-        for (let i = 0; i < position.count; i++) {
-            mesh.getVertexPosition(i, vertex)
-                .applyMatrix4(mesh.matrixWorld)
-                .toArray(positions, 3 * (vertexOffset + i));
-        }
-
-        const count = index?.count ?? position.count;
-        for (let i = 0; i < count; i++)
-            indices[indexOffset + i] = vertexOffset + (index ? index.getX(i) : i);
-        vertexOffset += position.count;
-        indexOffset += count;
-    }
-    return { positions, indices };
-}
-
 /**
  * The glTF or STL model at url, in its own materials and the scene's axes,
  * -Z up and -Y forward. A way to create copies, their bounds' center and
  * size, and a way to extract its triangles into new arrays.
  */
 export function load(url) {
-    if (assets.has(url))
-        return assets.get(url);
+    async function readModel(url) {
+        const file = await transact('readonly', modelStore => modelStore.get(url));
+        if (!file)
+            throw new Error('The model is no longer stored.');
+        return file.arrayBuffer();
+    }
+
+    // By how binary or JSON glTF begins, as STL has no signature.
+    function isGltf(modelBytes) {
+        return /^\s*(glTF|\{)/.test(
+            new TextDecoder().decode(modelBytes.slice(0, 16)));
+    }
+
+    // From +Y up and +Z forward.
+    async function parseGltf(modelBytes, url) {
+        const { scene, scenes } = await gltfLoader.parseAsync(
+            modelBytes, THREE.LoaderUtils.extractUrlBase(url));
+        const model = scene ?? scenes[0];
+        model.rotation.set(Math.PI / 2, 0, Math.PI);
+        return model;
+    }
+
+    // In the scene's units and axes, as STL has none of its own.
+    function parseStl(modelBytes) {
+        const geometry = stlLoader.parse(modelBytes);
+        // By the winding, as files' normals are often zero.
+        geometry.computeVertexNormals();
+        return new THREE.Mesh(
+            geometry, geometry.hasColors ? coloredMaterial : material);
+    }
+
+    // The triangles of every mesh in root, in root's frame. Vertices are x, y
+    // and z, and triangles are triples of vertex indices.
+    function extractMesh(root) {
+        const meshes = [];
+        root.updateMatrixWorld(true);
+        root.traverse(node => {
+            if (node.isMesh)
+                meshes.push(node);
+        });
+
+        let vertexCount = 0;
+        let indexCount = 0;
+        for (const { geometry: { index, attributes: { position } } } of meshes) {
+            vertexCount += position.count;
+            indexCount += index?.count ?? position.count;
+        }
+
+        const positions = new Float64Array(3 * vertexCount);
+        const indices = new Int32Array(indexCount);
+        const vertex = new THREE.Vector3();
+        let vertexOffset = 0;
+        let indexOffset = 0;
+        for (const mesh of meshes) {
+            const { index, attributes: { position } } = mesh.geometry;
+            for (let vertexIndex = 0; vertexIndex < position.count; vertexIndex++) {
+                mesh.getVertexPosition(vertexIndex, vertex)
+                    .applyMatrix4(mesh.matrixWorld)
+                    .toArray(positions, 3 * (vertexOffset + vertexIndex));
+            }
+
+            const meshIndexCount = index?.count ?? position.count;
+            for (let cornerIndex = 0; cornerIndex < meshIndexCount; cornerIndex++) {
+                indices[indexOffset + cornerIndex] = vertexOffset
+                    + (index ? index.getX(cornerIndex) : cornerIndex);
+            }
+            vertexOffset += position.count;
+            indexOffset += meshIndexCount;
+        }
+        return { positions, indices };
+    }
+
+    if (assetsByUrl.has(url))
+        return assetsByUrl.get(url);
 
     const asset = (async () => {
-        const data = url.startsWith(STORED_URL_PREFIX)
-            ? await read(url)
+        const modelBytes = url.startsWith(STORED_URL_PREFIX)
+            ? await readModel(url)
             : await fileLoader.loadAsync(url);
-        const model = isGltf(data)
-            ? await parseGltf(data, url)
-            : parseStl(data);
+        const model = isGltf(modelBytes)
+            ? await parseGltf(modelBytes, url)
+            : parseStl(modelBytes);
         model.traverse(node => {
             if (!node.isMesh)
                 return;
@@ -180,8 +174,8 @@ export function load(url) {
     })();
 
     // So that it loads again when next asked.
-    asset.catch(() => assets.delete(url));
-    assets.set(url, asset);
+    asset.catch(() => assetsByUrl.delete(url));
+    assetsByUrl.set(url, asset);
     return asset;
 }
 
@@ -190,13 +184,22 @@ export function load(url) {
  * name, url, and the center and half extents of its footprint.
  */
 export async function importModels(input) {
+    async function storeModel(file) {
+        const digest = new Uint8Array(
+            await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+        const url = STORED_URL_PREFIX
+            + digest.toBase64({ alphabet: 'base64url', omitPadding: true });
+        await transact('readwrite', modelStore => modelStore.put(file, url));
+        return url;
+    }
+
     const files = [...input.files];
     // So that choosing the same files again is a change.
     input.value = '';
 
     const models = await Promise.all(files.map(async file => {
         try {
-            const url = await store(file).catch(error => {
+            const url = await storeModel(file).catch(error => {
                 console.warn(`Kept ${file.name} for this session only.`, error);
                 return URL.createObjectURL(file);
             });
@@ -219,13 +222,13 @@ export async function importModels(input) {
 
 /** Deletes the stored models but those at urls. */
 export function retain(urls) {
-    const kept = new Set(urls);
+    const keptUrls = new Set(urls);
     return Promise.all(['models', 'colliders'].map(storeName =>
-        transact('readwrite', store => {
-            store.getAllKeys().onsuccess = ({ target }) => {
+        transact('readwrite', objectStore => {
+            objectStore.getAllKeys().onsuccess = ({ target }) => {
                 for (const url of target.result) {
-                    if (!kept.has(url))
-                        store.delete(url);
+                    if (!keptUrls.has(url))
+                        objectStore.delete(url);
                 }
             };
         }, storeName)))
@@ -233,29 +236,35 @@ export function retain(urls) {
 }
 
 /**
- * Reads the stored collider of the model at url, packed as .NET's
- * PackedPrisms, if the model is stored and this decomposition computed it.
+ * Reads the stored collider of the model at url, its prisms and landing gear
+ * serialized by .NET's ConvexPrismSerializer and LandingGearSerializer, if
+ * the model is stored and this build computed it.
  */
 export async function readCollider(url) {
     if (!url.startsWith(STORED_URL_PREFIX))
         return undefined;
 
-    const entry = await transact('readonly', colliders =>
-        colliders.get(url), 'colliders');
-    return entry?.version === COLLIDER_VERSION ? entry.prisms : undefined;
+    const storedCollider = await transact('readonly', colliderStore =>
+        colliderStore.get(url), 'colliders');
+    return storedCollider?.version === COLLIDER_VERSION
+        ? {
+            prisms: storedCollider.prisms,
+            landingGear: storedCollider.landingGear
+        }
+        : undefined;
 }
 
 /** Keeps the collider of a stored model at url, for reloads. */
-export function storeCollider(url, prisms) {
+export function storeCollider(url, { prisms, landingGear }) {
     if (!url.startsWith(STORED_URL_PREFIX))
         return;
 
-    transact('readwrite', colliders =>
-        colliders.put({ version: COLLIDER_VERSION, prisms }, url), 'colliders')
+    transact('readwrite', colliderStore => colliderStore.put(
+        { version: COLLIDER_VERSION, prisms, landingGear }, url), 'colliders')
         .catch(error => console.warn('Failed to store a collider.', error));
 }
 
-// Preloads stored models while the app starts; failures surface on use.
-transact('readonly', models => models.getAllKeys())
+// Preloads stored models while the app starts. Failures surface on use.
+transact('readonly', modelStore => modelStore.getAllKeys())
     .then(urls => urls.forEach(url => load(url).catch(() => {})))
     .catch(() => {});

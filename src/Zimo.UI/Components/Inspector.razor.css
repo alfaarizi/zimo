@@ -43,7 +43,6 @@ legend {
     font-weight: var(--fontWeightSemibold);
 }
 
-/* A record within another */
 fieldset fieldset {
     margin-top: 2px;
 }
@@ -53,6 +52,13 @@ fieldset fieldset legend {
     padding: 0;
     border: 0;
     color: #bcc5d0;
+}
+
+/* An object's own fields, apart from the record before them. */
+.inspector > fieldset + label {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid #414952;
 }
 
 label {

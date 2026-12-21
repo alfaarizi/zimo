@@ -32,15 +32,14 @@
     paint-order: stroke fill;
 }
 
-/* The axes' colors */
-.viewport ::deep .x {
+.viewport ::deep .x-axis {
     color: #ff5252;
 }
 
-.viewport ::deep .y {
+.viewport ::deep .y-axis {
     color: #69f0ae;
 }
 
-.viewport ::deep .z {
+.viewport ::deep .z-axis {
     color: #40a0ff;
 }

@@ -1,23 +1,24 @@
 import { importModels } from './models.js';
 
-const MODIFIERS = ['Alt', 'Control', 'Meta', 'Shift'];
-
-// Whether event presses shortcut, written as in aria-keyshortcuts.
-function matches(shortcut, event) {
-    const keys = shortcut.split('+');
-    return keys.pop().toLowerCase() === event.key.toLowerCase()
-        && MODIFIERS.every(modifier =>
-            keys.includes(modifier) === event.getModifierState(modifier));
-}
+const MODIFIER_KEYS = ['Alt', 'Control', 'Meta', 'Shift'];
 
 /**
  * Clicks the control in host whose aria-keyshortcuts lists the keys
  * pressed, unless they are typed into a field.
  */
 export function initialize(host) {
-    const controller = new AbortController();
+    const abortController = new AbortController();
 
     function onKeyDown(event) {
+        // Whether event presses shortcut, written as in aria-keyshortcuts.
+        function isShortcutPressed(shortcut) {
+            const shortcutKeys = shortcut.split('+');
+            return shortcutKeys.pop().toLowerCase() === event.key.toLowerCase()
+                && MODIFIER_KEYS.every(modifierKey =>
+                    shortcutKeys.includes(modifierKey)
+                        === event.getModifierState(modifierKey));
+        }
+
         if (event.defaultPrevented || event.target.closest(
             'input:not([type="file"]), select, textarea, [contenteditable]'))
             return;
@@ -26,7 +27,7 @@ export function initialize(host) {
             .find(control => control
                 .getAttribute('aria-keyshortcuts')
                 .split(' ')
-                .some(shortcut => matches(shortcut, event)));
+                .some(isShortcutPressed));
         if (!control)
             return;
 
@@ -35,10 +36,10 @@ export function initialize(host) {
     }
 
     document.addEventListener(
-        'keydown', onKeyDown, { signal: controller.signal });
+        'keydown', onKeyDown, { signal: abortController.signal });
 
     return {
         importModels,
-        dispose: () => controller.abort()
+        dispose: () => abortController.abort()
     };
 }

@@ -1,15 +1,15 @@
 // Excludes the stand-ins for unrendered children.
 const ITEM_SELECTOR = 'fluent-tree-item[data-path]';
 
-// An expanded item's box includes its children.
-const scrollRowIntoView
-    = item => item.shadowRoot
-                    .querySelector('[part~="positioning-region"]')
-                    .scrollIntoView({ block: 'nearest' });
-
 export function initialize(host, dotNetHelper) {
-    const controller = new AbortController();
-    let anchor = null;
+    const abortController = new AbortController();
+    let anchorItem = null;
+
+    // An expanded item's box includes its children.
+    const scrollRowIntoView
+        = item => item.shadowRoot
+                        .querySelector('[part~="positioning-region"]')
+                        .scrollIntoView({ block: 'nearest' });
 
     const invoke = (method, ...args) =>
         dotNetHelper
@@ -21,30 +21,23 @@ export function initialize(host, dotNetHelper) {
                 .closest('fluent-tree-item:not([expanded])'));
 
     function select(item, { ctrlKey, metaKey, shiftKey }) {
-        const additive = ctrlKey || metaKey;
+        const isAdditive = ctrlKey || metaKey;
         const path = item.dataset.path;
-        const items = shiftKey && anchor ? visibleItems() : [];
-        const from = items.indexOf(anchor);
-        const to = items.indexOf(item);
+        const shownItems = shiftKey && anchorItem ? visibleItems() : [];
+        const anchorPosition = shownItems.indexOf(anchorItem);
+        const itemPosition = shownItems.indexOf(item);
 
-        if (from < 0 || to < 0) {
-            anchor = item;
-            invoke('Select', [path], additive ? 'Toggle' : 'Replace', path);
+        if (anchorPosition < 0 || itemPosition < 0) {
+            anchorItem = item;
+            invoke('Select', [path], isAdditive ? 'Toggle' : 'Replace', path);
         } else {
-            const paths = items
-                .slice(Math.min(from, to), Math.max(from, to) + 1)
-                .map(i => i.dataset.path);
-            invoke('Select', paths, additive ? 'Add' : 'Replace', path);
+            const paths = shownItems
+                .slice(
+                    Math.min(anchorPosition, itemPosition),
+                    Math.max(anchorPosition, itemPosition) + 1)
+                .map(rangeItem => rangeItem.dataset.path);
+            invoke('Select', paths, isAdditive ? 'Add' : 'Replace', path);
         }
-    }
-
-    function navigateTo(item, event) {
-        if (!item)
-            return;
-        item.focus({ preventScroll: true });
-        scrollRowIntoView(item);
-        if (!event.ctrlKey && !event.metaKey)
-            select(item, event);
     }
 
     function onClick(event) {
@@ -61,46 +54,55 @@ export function initialize(host, dotNetHelper) {
             return;
         }
 
-        const onChevron = event.composedPath()
+        const isOnChevron = event.composedPath()
             .some(node => node.part?.contains('chevron'));
-        if (onChevron || event.detail === 2)
+        if (isOnChevron || event.detail === 2)
             item.toggleExpansion();
         else
             select(item, event);
     }
 
     function onKeyDown(event) {
+        function navigateTo(targetItem) {
+            if (!targetItem)
+                return;
+            targetItem.focus({ preventScroll: true });
+            scrollRowIntoView(targetItem);
+            if (!event.ctrlKey && !event.metaKey)
+                select(targetItem, event);
+        }
+
         const item = event.target;
         if (!item.matches(ITEM_SELECTOR) || event.altKey)
             return;
 
-        const items = visibleItems();
-        const index = items.indexOf(item);
-        const parent = item.parentElement.closest(ITEM_SELECTOR);
+        const shownItems = visibleItems();
+        const itemPosition = shownItems.indexOf(item);
+        const parentItem = item.parentElement.closest(ITEM_SELECTOR);
         switch (event.key) {
             case 'ArrowDown':
-                navigateTo(items[index + 1], event);
+                navigateTo(shownItems[itemPosition + 1]);
                 break;
             case 'ArrowUp':
-                navigateTo(items[index - 1], event);
+                navigateTo(shownItems[itemPosition - 1]);
                 break;
             case 'Home':
-                navigateTo(items[0], event);
+                navigateTo(shownItems[0]);
                 break;
             case 'End':
-                navigateTo(items.at(-1), event);
+                navigateTo(shownItems.at(-1));
                 break;
             case 'ArrowRight':
                 if (!item.expanded)
                     item.toggleExpansion();
                 else
-                    navigateTo(item.querySelector(ITEM_SELECTOR), event);
+                    navigateTo(item.querySelector(ITEM_SELECTOR));
                 break;
             case 'ArrowLeft':
                 if (item.expanded)
                     item.toggleExpansion();
                 else
-                    navigateTo(parent, event);
+                    navigateTo(parentItem);
                 break;
             case 'Enter':
                 item.toggleExpansion();
@@ -131,9 +133,9 @@ export function initialize(host, dotNetHelper) {
             scrollRowIntoView(item);
     }
 
-    const { signal } = controller;
+    const { signal } = abortController;
     host.addEventListener('click', onClick, { capture: true, signal });
     host.addEventListener('keydown', onKeyDown, { capture: true, signal });
 
-    return { scrollIntoView, dispose: () => controller.abort() };
+    return { scrollIntoView, dispose: () => abortController.abort() };
 }

@@ -111,9 +111,9 @@
     public Task SelectAll()
         => Commit(Selection.SelectAll());
 
-    private Task Commit(bool changed)
+    private Task Commit(bool isChanged)
     {
-        if (!changed)
+        if (!isChanged)
             return Task.CompletedTask;
         StateHasChanged();
         return SelectionChanged.InvokeAsync();
@@ -127,14 +127,16 @@
         return VisibilityChanged.InvokeAsync();
     }
 
-    private RenderFragment RenderNode(SceneNode node) =>
-        @<FluentTreeItem
+    private RenderFragment RenderNode(SceneNode node)
+    {
+        return @<FluentTreeItem
             @key="node.Path"
             Size="TreeSize.Small"
             Text="@node.Name"
             IconStart="@IconFor(node)"
             Expanded="@_hierarchy.IsExpanded(node)"
-            ExpandedChanged="@(expanded => _hierarchy.SetExpanded(node, expanded))"
+            ExpandedChanged="@(isExpanded
+                => _hierarchy.SetExpanded(node, isExpanded))"
             data-path="@node.Path"
             data-hidden="@(!Visibility.IsVisible(node.Path))"
             aria-selected="@AriaSelected(node)">
@@ -158,27 +160,28 @@
             }
         </FluentTreeItem>;
 
-    private Icon IconFor(SceneNode node)
-    {
-        if (node == _hierarchy.Root)
-            return new Icons.Regular.Size16.Globe();
-        if (Scene.TryGetBox(node.Path, out var box))
-            return box.Style.Model is null
-                ? new Icons.Regular.Size16.Square()
-                : new Icons.Regular.Size16.Cube();
-        return _hierarchy.IsExpanded(node)
-            ? new Icons.Regular.Size16.FolderOpen()
-            : new Icons.Regular.Size16.Folder();
+        Icon IconFor(SceneNode node)
+        {
+            if (node == _hierarchy.Root)
+                return new Icons.Regular.Size16.Globe();
+            if (Scene.TryGetBox(node.Path, out var box))
+                return box.Style.Model is null
+                    ? new Icons.Regular.Size16.Square()
+                    : new Icons.Regular.Size16.Cube();
+            return _hierarchy.IsExpanded(node)
+                ? new Icons.Regular.Size16.FolderOpen()
+                : new Icons.Regular.Size16.Folder();
+        }
+
+        Icon VisibilityIcon(SceneNode node)
+            => Visibility.IsVisible(node.Path)
+                ? new Icons.Regular.Size16.Eye()
+                : new Icons.Regular.Size16.EyeOff();
+
+        string? AriaSelected(SceneNode node)
+            => !Scene.Contains(node.Path) ? null
+                : Selection.SelectedIds.Contains(node.Path) ? "true" : "false";
     }
-
-    private Icon VisibilityIcon(SceneNode node)
-        => Visibility.IsVisible(node.Path)
-            ? new Icons.Regular.Size16.Eye()
-            : new Icons.Regular.Size16.EyeOff();
-
-    private string? AriaSelected(SceneNode node)
-        => !Scene.Contains(node.Path) ? null
-            : Selection.SelectedIds.Contains(node.Path) ? "true" : "false";
 
     public void Dispose()
     {

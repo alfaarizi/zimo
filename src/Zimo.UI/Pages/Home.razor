@@ -87,7 +87,8 @@
         _scene.ReplaceBoxes(
             state?.Boxes
                 .Where(box => box.Style.Display is not (
-                    ModelDisplay.CoveringCircles or ModelDisplay.InscribedCircles))
+                    ModelDisplayMode.CoveringCircles
+                    or ModelDisplayMode.InscribedCircles))
                 .ToArray()
             ?? SampleBoxes);
         _scene.AddRule(scene =>
@@ -107,11 +108,11 @@
             _selection.Select(
                 state.SelectedIds, SelectionOperation.Replace, state.ActiveId);
             // Ancestors first, as a path's visibility resets its descendants'.
-            foreach (var (path, visible)
-                     in state.Visibility.OrderBy(entry => entry.Key.Length))
-                _visibility.SetVisible(path, visible);
+            foreach (var (path, isVisible) in state.Visibility.OrderBy(
+                         visibility => visibility.Key.Length))
+                _visibility.SetVisible(path, isVisible);
         }
-        // Nothing to save yet: it is as stored, or the sample.
+        // Nothing to save yet, as it is as stored, or the sample.
         _savedVersions = Versions;
     }
 

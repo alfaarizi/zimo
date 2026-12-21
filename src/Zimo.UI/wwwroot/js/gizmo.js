@@ -1,12 +1,13 @@
 import * as THREE from './three.js';
+import { getNormalizedPointer } from './picking.js';
 
-const floor = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
-const HIGHLIGHT = 0xffb300;
+const FLOOR_PLANE = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+const HIGHLIGHT_COLOR = 0xffb300;
 
 /**
  * Handles, in world units, to move along X or Y, move in XY and turn about Z.
- * Each step of a drag is passed to transform(drag, pivot, offset, angle): the
- * drag's number, and the angle counterclockwise seen from above.
+ * Each step of a drag is passed to transform(drag, pivot, offset, angle), with
+ * the drag's number, and the angle counterclockwise seen from above.
  */
 export function createGizmo(camera, canvas, transform, requestRender, signal) {
     const gizmo = new THREE.Group();
@@ -39,18 +40,18 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
 
     // The first are picked first and drawn on top.
     const handles = [arrowX, arrowY, square, ring];
-    for (const [i, handle] of handles.entries())
-        handle.renderOrder = -i;
+    for (const [handleIndex, handle] of handles.entries())
+        handle.renderOrder = -handleIndex;
 
     const pivot = gizmo.position;
-    const direction = new THREE.Vector3();
+    const viewDirection = new THREE.Vector3();
     const pointer = new THREE.Vector2();
     const raycaster = new THREE.Raycaster();
-    const point = new THREE.Vector3();
-    const normal = new THREE.Vector3();
-    let hovered = null;
+    const hitPoint = new THREE.Vector3();
+    const planeNormal = new THREE.Vector3();
+    let hoveredHandle = null;
     let drag = null;
-    let drags = 0;
+    let dragCount = 0;
 
     function createHandle(name, color, geometry, pickerGeometry, angle = 0) {
         const material = new THREE.MeshBasicMaterial({
@@ -79,17 +80,14 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
 
     // Hides the handles seen end-on or edge-on, too thin to grab.
     function update() {
-        direction.subVectors(pivot, camera.position).normalize();
-        arrowX.visible = Math.abs(direction.x) < 0.99;
-        arrowY.visible = Math.abs(direction.y) < 0.99;
-        square.visible = ring.visible = Math.abs(direction.z) > 0.1;
+        viewDirection.subVectors(pivot, camera.position).normalize();
+        arrowX.visible = Math.abs(viewDirection.x) < 0.99;
+        arrowY.visible = Math.abs(viewDirection.y) < 0.99;
+        square.visible = ring.visible = Math.abs(viewDirection.z) > 0.1;
     }
 
     function aim(event) {
-        const { left, top, width, height } = canvas.getBoundingClientRect();
-        pointer.set(
-            (event.clientX - left) / width * 2 - 1,
-            1 - (event.clientY - top) / height * 2);
+        getNormalizedPointer(event, canvas, pointer);
         raycaster.setFromCamera(pointer, camera);
     }
 
@@ -103,24 +101,13 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
     }
 
     function hover(handle) {
-        if (handle === hovered)
+        if (handle === hoveredHandle)
             return;
 
-        hovered?.material.color.setHex(hovered.userData.color);
-        handle?.material.color.setHex(HIGHLIGHT);
-        hovered = handle;
+        hoveredHandle?.material.color.setHex(hoveredHandle.userData.color);
+        handle?.material.color.setHex(HIGHLIGHT_COLOR);
+        hoveredHandle = handle;
         requestRender();
-    }
-
-    // Through the axis and facing the camera, or the floor.
-    function dragPlane(name) {
-        if (name !== 'x' && name !== 'y')
-            return floor;
-
-        normal.subVectors(camera.position, pivot);
-        normal[name] = 0;
-        return new THREE.Plane()
-            .setFromNormalAndCoplanarPoint(normal.normalize(), pivot);
     }
 
     function bearing({ x, y }) {
@@ -128,21 +115,32 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
     }
 
     function onPointerDown(event) {
+        // Through the axis and facing the camera, or the floor.
+        function getDragPlane(handleName) {
+            if (handleName !== 'x' && handleName !== 'y')
+                return FLOOR_PLANE;
+
+            planeNormal.subVectors(camera.position, pivot);
+            planeNormal[handleName] = 0;
+            return new THREE.Plane()
+                .setFromNormalAndCoplanarPoint(planeNormal.normalize(), pivot);
+        }
+
         const handle = event.button === 0 ? hit(event) : null;
-        const plane = handle && dragPlane(handle.name);
-        if (!plane || !raycaster.ray.intersectPlane(plane, point))
+        const plane = handle && getDragPlane(handle.name);
+        if (!plane || !raycaster.ray.intersectPlane(plane, hitPoint))
             return;
 
         // Before the camera controls and the selection see it.
         event.stopImmediatePropagation();
         canvas.setPointerCapture(event.pointerId);
         drag = {
-            id: ++drags,
+            id: ++dragCount,
             name: handle.name,
             pointerId: event.pointerId,
             plane,
-            last: point.clone(),
-            angle: bearing(point)
+            lastPoint: hitPoint.clone(),
+            angle: bearing(hitPoint)
         };
         hover(handle);
     }
@@ -162,11 +160,11 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
             return;
 
         aim(event);
-        if (!raycaster.ray.intersectPlane(drag.plane, point))
+        if (!raycaster.ray.intersectPlane(drag.plane, hitPoint))
             return;
 
         if (drag.name === 'z') {
-            const angle = bearing(point);
+            const angle = bearing(hitPoint);
             const turn = angle - drag.angle;
             drag.angle = angle;
             // The shortest way, across the -pi and pi bearings.
@@ -178,10 +176,10 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
             return;
         }
 
-        const x = drag.name === 'y' ? 0 : point.x - drag.last.x;
-        const y = drag.name === 'x' ? 0 : point.y - drag.last.y;
-        drag.last.copy(point);
-        transform(drag.id, pivot, { x, y }, 0);
+        const offsetX = drag.name === 'y' ? 0 : hitPoint.x - drag.lastPoint.x;
+        const offsetY = drag.name === 'x' ? 0 : hitPoint.y - drag.lastPoint.y;
+        drag.lastPoint.copy(hitPoint);
+        transform(drag.id, pivot, { x: offsetX, y: offsetY }, 0);
     }
 
     function onPointerUp(event) {
@@ -197,12 +195,12 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
             hover(null);
     }
 
-    const options = { capture: true, signal };
-    canvas.addEventListener('pointerdown', onPointerDown, options);
-    canvas.addEventListener('pointermove', onPointerMove, options);
-    canvas.addEventListener('pointerup', onPointerUp, options);
-    canvas.addEventListener('pointercancel', onPointerUp, options);
-    canvas.addEventListener('pointerleave', onPointerLeave, options);
+    const listenerOptions = { capture: true, signal };
+    canvas.addEventListener('pointerdown', onPointerDown, listenerOptions);
+    canvas.addEventListener('pointermove', onPointerMove, listenerOptions);
+    canvas.addEventListener('pointerup', onPointerUp, listenerOptions);
+    canvas.addEventListener('pointercancel', onPointerUp, listenerOptions);
+    canvas.addEventListener('pointerleave', onPointerLeave, listenerOptions);
 
     return {
         object: gizmo,

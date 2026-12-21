@@ -137,47 +137,52 @@
                     Scene.DefaultStyle with { Model = url }));
         });
         await Select(ids);
-    }
 
-    // In rows along +X, as many as the square root of their count rounded up,
-    // each column as wide and each row as long as its largest, 1 m apart,
-    // centered where their files place them, so one alone stays put.
-    private static IEnumerable<ImportedModel> Arrange(ImportedModel[] models)
-    {
-        var rows = (int)Math.Ceiling(Math.Sqrt(models.Length));
-        var columns = (models.Length + rows - 1) / rows;
-        var widths = new double[columns];
-        var lengths = new double[rows];
-        for (var i = 0; i < models.Length; i++)
+        // In rows along +X, as many as the square root of their count rounded
+        // up, each column as wide and each row as long as its largest, 1 m
+        // apart, centered where their files place them, so one alone stays put.
+        static IEnumerable<ImportedModel> Arrange(ImportedModel[] models)
         {
-            var (row, column) = Math.DivRem(i, columns);
-            widths[column] = Math.Max(widths[column], 2 * models[i].HalfWidth);
-            lengths[row] = Math.Max(lengths[row], 2 * models[i].HalfLength);
+            var rowCount = (int)Math.Ceiling(Math.Sqrt(models.Length));
+            var columnCount = (models.Length + rowCount - 1) / rowCount;
+            var columnWidths = new double[columnCount];
+            var rowLengths = new double[rowCount];
+            for (var modelIndex = 0; modelIndex < models.Length; modelIndex++)
+            {
+                var (rowIndex, columnIndex) = Math.DivRem(modelIndex, columnCount);
+                columnWidths[columnIndex] = Math.Max(
+                    columnWidths[columnIndex],
+                    2 * models[modelIndex].HalfWidth);
+                rowLengths[rowIndex] = Math.Max(
+                    rowLengths[rowIndex],
+                    2 * models[modelIndex].HalfLength);
+            }
+
+            var columnCenterXs = CenterSpans(columnWidths);
+            var rowCenterYs = CenterSpans(rowLengths);
+            var centerX = models.Average(model => model.X);
+            var centerY = models.Average(model => model.Y);
+            return models.Select((model, modelIndex) => model with
+            {
+                X = centerX + columnCenterXs[modelIndex % columnCount],
+                Y = centerY + rowCenterYs[modelIndex / columnCount]
+            });
         }
 
-        var xs = Center(widths);
-        var ys = Center(lengths);
-        var x = models.Average(model => model.X);
-        var y = models.Average(model => model.Y);
-        return models.Select((model, i) => model with
+        // The centers of spans laid end to end, 1 m apart, around 0.
+        static double[] CenterSpans(double[] spanLengths)
         {
-            X = x + xs[i % columns],
-            Y = y + ys[i / columns]
-        });
-    }
-
-    // The centers of spans laid end to end, 1 m apart, around 0.
-    private static double[] Center(double[] spans)
-    {
-        const double gap = 1;
-        var start = -(spans.Sum() + gap * (spans.Length - 1)) / 2;
-        var centers = new double[spans.Length];
-        for (var i = 0; i < spans.Length; i++)
-        {
-            centers[i] = start + spans[i] / 2;
-            start += spans[i] + gap;
+            const double Gap = 1;
+            var spanStart
+                = -(spanLengths.Sum() + Gap * (spanLengths.Length - 1)) / 2;
+            var spanCenters = new double[spanLengths.Length];
+            for (var spanIndex = 0; spanIndex < spanLengths.Length; spanIndex++)
+            {
+                spanCenters[spanIndex] = spanStart + spanLengths[spanIndex] / 2;
+                spanStart += spanLengths[spanIndex] + Gap;
+            }
+            return spanCenters;
         }
-        return centers;
     }
 
     private Task Duplicate()

@@ -1,17 +1,18 @@
 import * as THREE from './three.js';
 import {
-    CSS2DObject,
     CSS2DRenderer,
     LineSegments2,
     OrbitControls,
     RoomEnvironment
 } from './three.js';
 import {
+    buildCollider,
     colorColliderPart,
     createColliderPart,
-    decomposeMesh,
+    createLabel,
     disposeColliderPart,
-    disposeColliderShapes
+    disposeColliderShapes,
+    setMaxSteerAngle
 } from './colliders.js';
 import { createGizmo } from './gizmo.js';
 import {
@@ -25,7 +26,7 @@ import { createPicker } from './picking.js';
 // pixels squared
 const CLICK_TOLERANCE_SQUARED = 16;
 
-// Under which the view is kept: the camera's position, then its target.
+// The storage key of the view, the camera's position, then its target.
 const VIEW_KEY = 'zimo.view';
 
 // The radius, in meters, of the ground first in view.
@@ -34,7 +35,7 @@ const HOME_RADIUS = 28;
 // Toward the key light, as the Starlight viewer places it.
 const KEY_LIGHT_DIRECTION = new THREE.Vector3(0.48, 0.36, -1).normalize();
 
-// The ground's color: the background, shadowed on top as the Starlight
+// The ground's color, the background, shadowed on top as the Starlight
 // viewer's floor is, and ruled in its grid's colors every 5 m, then, where
 // those cells shrink under 20 px, every 50, 500 and so on, to the horizon.
 const GROUND_FRAGMENT = `
@@ -52,50 +53,28 @@ const GROUND_FRAGMENT = `
         mix(ground, lineColor, max(max(lines.x, lines.y), max(lines.z, lines.w))),
         axisColor, max(axes.x, axes.y)), 1.0);`;
 
-// At a box's corner, apart from the labels of concentric objects, or over
-// the top of a model drawn in its place, as Starlight labels aircraft. The
-// parts of a collider go unlabeled. Based on Unreal and Unity, which draw
-// collision shapes without names.
-function placeLabel(label, modelHeight, isCollider = false) {
-    label.visible = modelHeight === undefined || !isCollider;
-    if (modelHeight === undefined) {
-        label.position.set(0.5, -0.5, 0);
-        label.center.set(0, 1);
-    } else {
-        label.position.set(0, 0, -modelHeight);
-        label.center.set(0.5, 1);
-    }
-}
-
-function createLabel(text, className) {
-    const element = document.createElement('div');
-    element.className = className;
-    element.textContent = text;
-    return new CSS2DObject(element);
-}
-
-function createBoxMaterial(isWireframe) {
-    const material = isWireframe
-        ? new THREE.LineBasicMaterial()
-        : new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-
-    // Drawn in order, not by depth, in their exact colors.
-    material.depthTest = false;
-    material.depthWrite = false;
-    material.toneMapped = false;
-    return material;
-}
-
 // The first viewport, built while .NET starts.
-let spare = createViewport();
+let spareViewport = createViewport();
 
 export function initialize(host, dotNetHelper) {
-    const show = spare ?? createViewport();
-    spare = null;
-    return show(host, dotNetHelper);
+    const showViewport = spareViewport ?? createViewport();
+    spareViewport = null;
+    return showViewport(host, dotNetHelper);
 }
 
 function createViewport() {
+    function createBoxMaterial(isWireframe) {
+        const material = isWireframe
+            ? new THREE.LineBasicMaterial()
+            : new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+
+        // Drawn in order, not by depth, in their exact colors.
+        material.depthTest = false;
+        material.depthWrite = false;
+        material.toneMapped = false;
+        return material;
+    }
+
     // Given when shown.
     let host = null;
     let dotNetHelper = null;
@@ -107,12 +86,13 @@ function createViewport() {
     camera.up.set(0, 0, -1);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    // As the Starlight viewer: past 1.5, pixels cost more than they show.
+    // Capped at 1.5, as the Starlight viewer does, past which pixels cost more
+    // than they show.
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.72;
     renderer.shadowMap.enabled = true;
-    // Shadows move with the objects, not the camera: drawn on request.
+    // Drawn on request, as shadows move with the objects, not the camera.
     renderer.shadowMap.autoUpdate = false;
 
     const canvas = renderer.domElement;
@@ -124,8 +104,8 @@ function createViewport() {
     controls.screenSpacePanning = false;
     controls.zoomToCursor = true;
 
-    // As the Starlight viewer lights a hangar: an oblique key showing the
-    // models' sides and casting their shadows, and a fill.
+    // An oblique key showing the models' sides and casting their shadows, and a
+    // fill, as the Starlight viewer lights a hangar.
     const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
     keyLight.castShadow = true;
     Object.assign(keyLight.shadow, {
@@ -135,17 +115,17 @@ function createViewport() {
     });
     keyLight.shadow.mapSize.setScalar(2048);
 
-    // The fill: a neutral room's light, as glTF viewers use, without which
+    // The fill, a neutral room's light, as glTF viewers use, without which
     // metals are black. Turned -Z up, as bright as Starlight's sky fill.
-    const room = new RoomEnvironment();
-    const environment = new THREE.PMREMGenerator(renderer);
-    scene.environment = environment.fromScene(room, 0.04).texture;
+    const roomScene = new RoomEnvironment();
+    const environmentGenerator = new THREE.PMREMGenerator(renderer);
+    scene.environment = environmentGenerator.fromScene(roomScene, 0.04).texture;
     scene.environmentRotation.x = -Math.PI / 2;
     scene.environmentIntensity = 0.15;
-    environment.dispose();
-    room.dispose();
+    environmentGenerator.dispose();
+    roomScene.dispose();
 
-    // Endless, as an editor's: as far as the camera sees, wherever it is.
+    // Endless, as an editor's, as far as the camera sees, wherever it is.
     const ground = new THREE.Mesh(
         new THREE.PlaneGeometry(2, 2),
         new THREE.ShadowMaterial({
@@ -176,9 +156,10 @@ function createViewport() {
     axes.scale.z = -1;
 
     // Just past each axis' tip.
-    for (const [i, axis] of ['+X', '+Y', '-Z'].entries()) {
-        const label = createLabel(axis, `label ${'xyz'[i]}`);
-        label.position.setComponent(i, axisLength * 1.1);
+    for (const [axisIndex, axisName] of ['+X', '+Y', '-Z'].entries()) {
+        const label = createLabel(axisName);
+        label.element.classList.add(`${'xyz'[axisIndex]}-axis`);
+        label.position.setComponent(axisIndex, axisLength * 1.1);
         axes.add(label);
     }
 
@@ -202,35 +183,63 @@ function createViewport() {
         toneMapped: false
     });
 
-    const objects = new Map();
+    const objectsById = new Map();
     // By model url, its collider's shapes, parsed from .NET's JSON, as
     // promises.
-    const colliders = new Map();
+    const collidersByUrl = new Map();
     // By the id of each object that draws prisms, those colliding, by index.
-    let collisions = {};
+    let collidingIndicesById = {};
     const drawOrder = [];
     const selectionOutlines = [];
     const pick = createPicker(camera, canvas);
-    const controller = new AbortController();
-    const observer = new ResizeObserver(resize);
+    const abortController = new AbortController();
+    const resizeObserver = new ResizeObserver(resize);
     const gizmo = createGizmo(
         camera,
         canvas,
         (...step) => invoke('Transform', ...step),
         requestRender,
-        controller.signal);
+        abortController.signal);
     scene.add(gizmo.object);
 
-    const casters = new THREE.Box3();
-    const casterBounds = new THREE.Sphere();
-    let revision = 0;
-    let frame = null;
+    const shadowCasterBox = new THREE.Box3();
+    const shadowCasterSphere = new THREE.Sphere();
+    let boxesRevision = 0;
+    let frameRequestId = null;
     let clickOrigin = null;
     let selection = { selectedIds: [], activeId: null };
 
     function render() {
-        cancelAnimationFrame(frame);
-        frame = null;
+        // Fits the key light's shadow to the shown models, for the sharpest one.
+        function fitShadow() {
+            scene.updateMatrixWorld();
+            shadowCasterBox.makeEmpty();
+            for (const { visible, userData } of objectsById.values()) {
+                if (visible && userData.model?.visible && !userData.isCollider)
+                    shadowCasterBox.expandByObject(userData.model);
+            }
+            if (shadowCasterBox.isEmpty())
+                return;
+
+            // A shadow falls within the radius, across the light, of its caster.
+            const { center, radius }
+                = shadowCasterBox.getBoundingSphere(shadowCasterSphere);
+            keyLight.target.position.copy(center);
+            keyLight.target.updateMatrixWorld();
+            keyLight.position
+                .copy(KEY_LIGHT_DIRECTION)
+                .multiplyScalar(2 * radius)
+                .add(center);
+            const shadowCamera = keyLight.shadow.camera;
+            shadowCamera.left = shadowCamera.bottom = -radius;
+            shadowCamera.right = shadowCamera.top = radius;
+            shadowCamera.near = radius / 2;
+            shadowCamera.far = 6 * radius;
+            shadowCamera.updateProjectionMatrix();
+        }
+
+        cancelAnimationFrame(frameRequestId);
+        frameRequestId = null;
         gizmo.update();
         ground.position.set(camera.position.x, camera.position.y, 0);
         if (renderer.shadowMap.needsUpdate)
@@ -240,7 +249,7 @@ function createViewport() {
     }
 
     function requestRender() {
-        frame ??= requestAnimationFrame(render);
+        frameRequestId ??= requestAnimationFrame(render);
     }
 
     function resize() {
@@ -258,25 +267,25 @@ function createViewport() {
         render();
     }
 
-    // Frames the ground within HOME_RADIUS of the origin, +X to the right and
-    // +Y toward the viewer, looking down as steeply as the Starlight viewer.
-    function frameHome() {
-        const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
-        const fit = Math.min(
-            halfFov, Math.atan(Math.tan(halfFov) * camera.aspect));
-        camera.position
-            .set(0, 1, -0.8)
-            .setLength(HOME_RADIUS / Math.sin(fit));
-        controls.update();
-    }
-
     // The view as last left, if readable, else the home view.
     function restoreView() {
+        // Frames the ground within HOME_RADIUS of the origin, +X to the right and
+        // +Y toward the viewer, looking down as steeply as the Starlight viewer.
+        function frameHome() {
+            const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
+            const fit = Math.min(
+                halfFov, Math.atan(Math.tan(halfFov) * camera.aspect));
+            camera.position
+                .set(0, 1, -0.8)
+                .setLength(HOME_RADIUS / Math.sin(fit));
+            controls.update();
+        }
+
         try {
-            const view = JSON.parse(localStorage.getItem(VIEW_KEY)) ?? [];
-            if (view.length === 6 && view.every(Number.isFinite)) {
-                camera.position.fromArray(view);
-                controls.target.fromArray(view, 3);
+            const savedView = JSON.parse(localStorage.getItem(VIEW_KEY)) ?? [];
+            if (savedView.length === 6 && savedView.every(Number.isFinite)) {
+                camera.position.fromArray(savedView);
+                controls.target.fromArray(savedView, 3);
                 controls.update();
                 return;
             }
@@ -294,33 +303,6 @@ function createViewport() {
         } catch (error) {
             console.warn('Failed to save the view.', error);
         }
-    }
-
-    // Fits the key light's shadow to the shown models, for the sharpest one.
-    function fitShadow() {
-        scene.updateMatrixWorld();
-        casters.makeEmpty();
-        for (const { visible, userData } of objects.values()) {
-            if (visible && userData.model?.visible && !userData.isCollider)
-                casters.expandByObject(userData.model);
-        }
-        if (casters.isEmpty())
-            return;
-
-        // A shadow falls within the radius, across the light, of its caster.
-        const { center, radius } = casters.getBoundingSphere(casterBounds);
-        keyLight.target.position.copy(center);
-        keyLight.target.updateMatrixWorld();
-        keyLight.position
-            .copy(KEY_LIGHT_DIRECTION)
-            .multiplyScalar(2 * radius)
-            .add(center);
-        const view = keyLight.shadow.camera;
-        view.left = view.bottom = -radius;
-        view.right = view.top = radius;
-        view.near = radius / 2;
-        view.far = 6 * radius;
-        view.updateProjectionMatrix();
     }
 
     // A collider part owns its materials, and shares its geometry as a mesh
@@ -344,7 +326,7 @@ function createViewport() {
         // Removing its label removes the label's element.
         object.clear();
         object.material.dispose();
-        objects.delete(id);
+        objectsById.delete(id);
     }
 
     function invoke(method, ...args) {
@@ -352,17 +334,157 @@ function createViewport() {
             .invokeMethodAsync(method, ...args).catch(console.error);
     }
 
-    // The boxes come as JSON.
     function setBoxes(json, selectedIds, activeId, hiddenIds) {
-        revision++;
+        // At a box's corner, apart from the labels of concentric objects, or over
+        // the top of a model drawn in its place, as Starlight labels aircraft. The
+        // parts of a collider go unlabeled. Based on Unreal and Unity, which draw
+        // collision shapes without names.
+        function placeLabel(label, modelHeight, isCollider = false) {
+            label.visible = modelHeight === undefined || !isCollider;
+            if (modelHeight === undefined) {
+                label.position.set(0.5, -0.5, 0);
+                label.center.set(0, 1);
+            } else {
+                label.position.set(0, 0, -modelHeight);
+                label.center.set(0.5, 1);
+            }
+        }
+
+        // Draws the model at url, if any, as its mesh or a part of its collider, in
+        // place of the object's box, which stands in while it loads or if it fails
+        // to.
+        function setModel(object, url, display) {
+            // The collider of the model at url, built off the UI thread once and
+            // kept by .NET for collision checks.
+            function loadCollider(url, asset) {
+                if (collidersByUrl.has(url))
+                    return collidersByUrl.get(url);
+
+                const { x, y } = asset.center;
+                const loading = readCollider(url)
+                    .catch(error =>
+                        console.warn('Failed to read a collider.', error))
+                    .then(async storedCollider => {
+                        if (storedCollider)
+                            return storedCollider;
+
+                        const { positions, indices } = asset.extractMesh();
+                        const collider = await buildCollider(positions, indices);
+                        storeCollider(url, collider);
+                        return collider;
+                    })
+                    .then(({ prisms, landingGear }) =>
+                        dotNetHelper.invokeMethodAsync(
+                            'SetModelCollider',
+                            url,
+                            new Uint8Array(prisms.buffer),
+                            new Uint8Array(landingGear.buffer),
+                            x,
+                            y))
+                    .then(JSON.parse);
+                // So that it computes again when next asked.
+                loading.catch(() => collidersByUrl.delete(url));
+                collidersByUrl.set(url, loading);
+                return loading;
+            }
+
+            // As it is, its footprint centered on the box, drawn just after the box.
+            // The box's scale, applied to its children, is undone.
+            function placeModel({ name, material, renderOrder, userData }) {
+                const {
+                    box,
+                    asset: { center, size },
+                    model,
+                    label,
+                    isCollider
+                } = userData;
+                // Not on a flat box, which flattens its children, so the box stands
+                // in.
+                model.visible = box.halfWidth > 0 && box.halfLength > 0;
+                material.visible = !model.visible;
+                placeLabel(
+                    label,
+                    model.visible ? size.z / 2 - center.z : undefined,
+                    isCollider);
+                if (!model.visible)
+                    return;
+
+                if (isCollider) {
+                    colorColliderPart(
+                        model, material.color, collidingIndicesById[name]);
+                    setMaxSteerAngle(model, userData.maxSteerAngle);
+                }
+
+                const scaleX = 1 / (2 * box.halfWidth);
+                const scaleY = 1 / (2 * box.halfLength);
+                model.matrix.set(
+                    scaleX, 0, 0, -scaleX * center.x,
+                    0, scaleY, 0, -scaleY * center.y,
+                    0, 0, 1, 0,
+                    0, 0, 0, 1);
+                model.matrixWorldNeedsUpdate = true;
+
+                // On meshes, as groups would order them after every box.
+                if (model.userData.renderOrder === renderOrder)
+                    return;
+                model.userData.renderOrder = renderOrder;
+                model.traverse(node => {
+                    if (!node.isGroup)
+                        node.renderOrder = renderOrder + 0.5;
+                });
+            }
+
+            const { userData } = object;
+            if (userData.url === url && userData.display === display) {
+                if (userData.model)
+                    placeModel(object);
+                return;
+            }
+
+            const isCollider = display !== 'Mesh';
+            userData.url = url;
+            userData.display = display;
+            userData.isCollider = isCollider;
+            removeModel(object);
+            object.material.visible = true;
+            placeLabel(userData.label);
+            if (!url)
+                return;
+
+            userData.loading = loadModel(url).then(async asset => {
+                const model = isCollider
+                    ? createColliderPart(await loadCollider(url, asset), display)
+                    : asset.create();
+                // Off the main thread where it can, not stalling its first draw.
+                await renderer.compileAsync(model, camera, scene);
+                // Unless removed or given another model while loading.
+                if (!object.parent
+                    || userData.url !== url
+                    || userData.display !== display) {
+                    disposeModel(model);
+                    return;
+                }
+
+                userData.asset = asset;
+                userData.model = model;
+                model.matrixAutoUpdate = false;
+                object.add(model);
+                placeModel(object);
+                renderer.shadowMap.needsUpdate = true;
+                // Outlined only while its box is drawn.
+                setSelection(selection.selectedIds, selection.activeId);
+            }, console.error);
+        }
+
+        boxesRevision++;
         drawOrder.length = 0;
 
         const boxes = JSON.parse(json)
-            .sort((a, b) => a.style.zIndex - b.style.zIndex);
+            .sort((first, second) => first.style.zIndex - second.style.zIndex);
 
-        for (const { id, box, style } of boxes) {
+        for (const { id, box, style, maxSteerAngle } of boxes) {
             const isWireframe = style.fillMode === 'Wireframe';
-            let object = objects.get(id);
+            let object = objectsById.get(id);
 
             if (!object || Boolean(object.isLineSegments) !== isWireframe) {
                 if (object)
@@ -375,12 +497,12 @@ function createViewport() {
                 object.matrixAutoUpdate = false;
                 object.name = id;
 
-                const label = createLabel(id, 'label');
+                const label = createLabel(id);
                 placeLabel(label);
                 object.userData.label = label;
                 object.add(label);
 
-                objects.set(id, object);
+                objectsById.set(id, object);
                 scene.add(object);
             }
 
@@ -399,127 +521,19 @@ function createViewport() {
             object.material.color.setHex(style.color);
             object.renderOrder = drawOrder.length;
             object.userData.box = box;
-            object.userData.revision = revision;
+            object.userData.maxSteerAngle = maxSteerAngle;
+            object.userData.revision = boxesRevision;
             setModel(object, style.model, style.display);
             drawOrder.push(object);
         }
 
-        for (const [id, object] of objects) {
-            if (object.userData.revision !== revision)
+        for (const [id, object] of objectsById) {
+            if (object.userData.revision !== boxesRevision)
                 remove(id, object);
         }
 
         setSelection(selectedIds, activeId);
         setVisibility(hiddenIds);
-    }
-
-    // The collider of the model at url, decomposed off the UI thread once and
-    // kept by .NET for collision checks.
-    function loadCollider(url, asset) {
-        if (colliders.has(url))
-            return colliders.get(url);
-
-        const { x, y } = asset.center;
-        const loading = readCollider(url)
-            .catch(error => console.warn('Failed to read a collider.', error))
-            .then(async stored => {
-                if (stored)
-                    return stored;
-
-                const { positions, indices } = asset.extractMesh();
-                const prisms = await decomposeMesh(positions, indices);
-                storeCollider(url, prisms);
-                return prisms;
-            })
-            .then(prisms => dotNetHelper.invokeMethodAsync(
-                'SetModelCollider', url, new Uint8Array(prisms.buffer), x, y))
-            .then(JSON.parse);
-        // So that it computes again when next asked.
-        loading.catch(() => colliders.delete(url));
-        colliders.set(url, loading);
-        return loading;
-    }
-
-    // Draws the model at url, if any, as its mesh or a part of its collider, in
-    // place of the object's box, which stands in while it loads or if it fails
-    // to.
-    function setModel(object, url, display) {
-        const { userData } = object;
-        if (userData.url === url && userData.display === display) {
-            if (userData.model)
-                placeModel(object);
-            return;
-        }
-
-        const isCollider = display !== 'Mesh';
-        userData.url = url;
-        userData.display = display;
-        userData.isCollider = isCollider;
-        removeModel(object);
-        object.material.visible = true;
-        placeLabel(userData.label);
-        if (!url)
-            return;
-
-        userData.loading = loadModel(url).then(async asset => {
-            const model = isCollider
-                ? createColliderPart(await loadCollider(url, asset), display)
-                : asset.create();
-            // Off the main thread where it can, not stalling its first draw.
-            await renderer.compileAsync(model, camera, scene);
-            // Unless removed or given another model while loading.
-            if (!object.parent
-                || userData.url !== url
-                || userData.display !== display) {
-                disposeModel(model);
-                return;
-            }
-
-            userData.asset = asset;
-            userData.model = model;
-            model.matrixAutoUpdate = false;
-            object.add(model);
-            placeModel(object);
-            renderer.shadowMap.needsUpdate = true;
-            // Outlined only while its box is drawn.
-            setSelection(selection.selectedIds, selection.activeId);
-        }, console.error);
-    }
-
-    // As it is, its footprint centered on the box, drawn just after the box.
-    // The box's scale, applied to its children, is undone.
-    function placeModel({ name, material, renderOrder, userData }) {
-        const { box, asset: { center, size }, model, label, isCollider } = userData;
-        // Not on a flat box, which flattens its children: it stands in.
-        model.visible = box.halfWidth > 0 && box.halfLength > 0;
-        material.visible = !model.visible;
-        placeLabel(
-            label,
-            model.visible ? size.z / 2 - center.z : undefined,
-            isCollider);
-        if (!model.visible)
-            return;
-
-        if (isCollider)
-            colorColliderPart(model, material.color, collisions[name]);
-
-        const x = 1 / (2 * box.halfWidth);
-        const y = 1 / (2 * box.halfLength);
-        model.matrix.set(
-            x, 0, 0, -x * center.x,
-            0, y, 0, -y * center.y,
-            0, 0, 1, 0,
-            0, 0, 0, 1);
-        model.matrixWorldNeedsUpdate = true;
-
-        // On meshes, as groups would order them after every box.
-        if (model.userData.renderOrder === renderOrder)
-            return;
-        model.userData.renderOrder = renderOrder;
-        model.traverse(node => {
-            if (!node.isGroup)
-                node.renderOrder = renderOrder + 0.5;
-        });
     }
 
     function setSelection(selectedIds, activeId) {
@@ -530,7 +544,7 @@ function createViewport() {
         selectionOutlines.length = 0;
 
         for (const id of selectedIds) {
-            const object = objects.get(id);
+            const object = objectsById.get(id);
             // Not one removed, nor a box whose model is drawn in its place.
             if (!object?.material.visible)
                 continue;
@@ -553,21 +567,21 @@ function createViewport() {
     // Hiding an object hides its outline, a child. Called by setBoxes too, it
     // redraws the shadows of every change.
     function setVisibility(hiddenIds) {
-        const hidden = new Set(hiddenIds);
-        for (const [id, object] of objects)
-            object.visible = !hidden.has(id);
+        const hiddenIdSet = new Set(hiddenIds);
+        for (const [id, object] of objectsById)
+            object.visible = !hiddenIdSet.has(id);
 
         renderer.shadowMap.needsUpdate = true;
         placeGizmo();
         requestRender();
     }
 
-    // Sets the collisions, given as JSON, and recolors the prisms.
     function setCollisions(json) {
-        collisions = JSON.parse(json);
-        for (const { name, material, userData } of objects.values()) {
+        collidingIndicesById = JSON.parse(json);
+        for (const { name, material, userData } of objectsById.values()) {
             if (userData.model && userData.display === 'Prisms')
-                colorColliderPart(userData.model, material.color, collisions[name]);
+                colorColliderPart(
+                    userData.model, material.color, collidingIndicesById[name]);
         }
         requestRender();
     }
@@ -575,22 +589,22 @@ function createViewport() {
     // At the active object, else amid the selection, while any is shown.
     function placeGizmo() {
         const { selectedIds, activeId } = selection;
-        const selected = selectedIds
-            .map(id => objects.get(id))
+        const selectedObjects = selectedIds
+            .map(id => objectsById.get(id))
             .filter(Boolean);
 
-        if (!selected.some(object => object.visible)) {
+        if (!selectedObjects.some(object => object.visible)) {
             gizmo.moveTo(null);
             return;
         }
 
-        const active = objects.get(activeId);
-        const anchors = active ? [active] : selected;
+        const activeObject = objectsById.get(activeId);
+        const anchorObjects = activeObject ? [activeObject] : selectedObjects;
         let x = 0;
         let y = 0;
-        for (const { userData: { box: { pose } } } of anchors) {
-            x += pose.x / anchors.length;
-            y += pose.y / anchors.length;
+        for (const { userData: { box: { pose } } } of anchorObjects) {
+            x += pose.x / anchorObjects.length;
+            y += pose.y / anchorObjects.length;
         }
         gizmo.moveTo({ x, y });
     }
@@ -598,7 +612,7 @@ function createViewport() {
     // Draws once the models have settled, then flags the host for the page.
     async function drawWhenLoaded() {
         await Promise.all(
-            [...objects.values()].map(object => object.userData.loading));
+            [...objectsById.values()].map(object => object.userData.loading));
         render();
         host.dataset.drawn = '';
     }
@@ -620,9 +634,9 @@ function createViewport() {
         if (!clickOrigin)
             return;
 
-        const dx = event.clientX - clickOrigin.x;
-        const dy = event.clientY - clickOrigin.y;
-        if (dx * dx + dy * dy > CLICK_TOLERANCE_SQUARED)
+        const deltaX = event.clientX - clickOrigin.x;
+        const deltaY = event.clientY - clickOrigin.y;
+        if (deltaX * deltaX + deltaY * deltaY > CLICK_TOLERANCE_SQUARED)
             clickOrigin = null;
     }
 
@@ -658,20 +672,20 @@ function createViewport() {
     }
 
     function dispose() {
-        observer.disconnect();
-        controller.abort();
+        resizeObserver.disconnect();
+        abortController.abort();
 
-        if (frame !== null)
-            cancelAnimationFrame(frame);
+        if (frameRequestId !== null)
+            cancelAnimationFrame(frameRequestId);
 
         controls.removeEventListener('change', requestRender);
         controls.removeEventListener('end', saveView);
         controls.dispose();
 
-        for (const [id, object] of objects)
+        for (const [id, object] of objectsById)
             remove(id, object);
         // Once built, as a collider may still be building.
-        for (const loading of colliders.values())
+        for (const loading of collidersByUrl.values())
             loading.then(disposeColliderShapes, () => {});
 
         gizmo.dispose();
@@ -689,8 +703,8 @@ function createViewport() {
         labelRenderer.domElement.remove();
     }
 
-    // Compiles shaders while the page loads, not on first draw: the scene's,
-    // and those of boxes, outlines, models and collider parts to come.
+    // Compiles the shaders of the scene, and of boxes, outlines, models and
+    // collider parts to come, while the page loads, not on first draw.
     renderer.compile(scene, camera);
     renderer.compile(
         new THREE.Group().add(
@@ -709,13 +723,13 @@ function createViewport() {
         camera,
         scene);
 
-    return function show(element, helper) {
+    return function showViewport(element, helper) {
         host = element;
         dotNetHelper = helper;
         host.append(canvas, labelRenderer.domElement);
         controls.listenToKeyEvents(host);
 
-        const { signal } = controller;
+        const { signal } = abortController;
         canvas.addEventListener('pointerdown', onPointerDown, { signal });
         canvas.addEventListener('pointermove', onPointerMove, { signal });
         canvas.addEventListener('click', onClick, { signal });
@@ -726,7 +740,7 @@ function createViewport() {
                 saveView();
         }, { signal });
 
-        observer.observe(host);
+        resizeObserver.observe(host);
 
         controls.addEventListener('change', requestRender);
         controls.addEventListener('end', saveView);

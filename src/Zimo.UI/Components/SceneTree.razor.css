@@ -37,7 +37,6 @@
     min-width: 0;
 }
 
-/* Multi-selection */
 .tree ::deep [aria-selected="true"]::part(positioning-region) {
     background-color: var(--colorSubtleBackgroundSelected);
     color: var(--colorNeutralForeground2Selected);
@@ -111,7 +110,6 @@
     background-color: rgb(255 255 255 / 0.15);
 }
 
-/* Hidden rows */
 .tree ::deep [data-hidden]::part(content) {
     opacity: 0.5;
 }

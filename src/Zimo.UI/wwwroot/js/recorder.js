@@ -1,20 +1,20 @@
 // H.264 MP4, which plays everywhere, with its sizes in its stream (avc3) as
 // they can change, else what the browser records.
-const type = globalThis.MediaRecorder
+const recordingType = globalThis.MediaRecorder
     && ['video/mp4;codecs=avc3', 'video/webm', 'video/mp4']
-        .find(type => MediaRecorder.isTypeSupported(type));
+        .find(candidateType => MediaRecorder.isTypeSupported(candidateType));
 
-let recorder;
-let stopping;
-let url;
-let name;
+let mediaRecorder;
+let whenStopped;
+let recordingUrl;
+let fileName;
 
 // Asks before leaving a recording neither downloaded nor deleted.
 const confirmLeave = event => event.preventDefault();
 
 /** Whether the browser can record the tab, as on HTTPS but not phones. */
 export const supported = () =>
-    Boolean(type && navigator.mediaDevices?.getDisplayMedia);
+    Boolean(recordingType && navigator.mediaDevices?.getDisplayMedia);
 
 /**
  * Records the element with the id region, once the user allows it, until
@@ -42,39 +42,42 @@ export async function start(region) {
         .then(target => track.restrictTo(target))
         .catch(error => console.warn('Recording the whole tab.', error));
     const { width, height } = track.getSettings();
-    recorder = new MediaRecorder(stream, {
-        mimeType: type,
+    mediaRecorder = new MediaRecorder(stream, {
+        mimeType: recordingType,
         // 0.3 bits a pixel a frame at 30 frames a second, so thin lines stay
-        // sharp while the view moves: at most about 19 Mb/s, at 1080p.
+        // sharp while the view moves, at most about 19 Mb/s at 1080p.
         videoBitsPerSecond: width * height * 9,
         // The usual 2 s, so players seek quickly.
         videoKeyFrameIntervalDuration: 2000
     });
     // Once, as it stops, so the file has its duration and index.
-    recorder.ondataavailable = ({ data }) => url = URL.createObjectURL(data);
-    stopping = new Promise(resolve => recorder.onstop = () => {
+    mediaRecorder.ondataavailable
+        = ({ data }) => recordingUrl = URL.createObjectURL(data);
+    whenStopped = new Promise(resolve => mediaRecorder.onstop = () => {
         stream.getTracks().forEach(track => track.stop());
         resolve();
     });
     track.onended = stop;
-    recorder.start();
-    name = `Zimo Recording ${new Date().toLocaleString('sv')
-        .replaceAll(':', '.')}.${type.split(/[/;]/)[1]}`;
+    mediaRecorder.start();
+    fileName = `Zimo Recording ${new Date().toLocaleString('sv')
+        .replaceAll(':', '.')}.${recordingType.split(/[/;]/)[1]}`;
     addEventListener('beforeunload', confirmLeave);
     return true;
 }
 
 /** Resolves once the recording stops. */
-export const stopped = () => stopping;
+export const stopped = () => whenStopped;
 
 export function stop() {
-    if (recorder?.state === 'recording')
-        recorder.stop();
+    if (mediaRecorder?.state === 'recording')
+        mediaRecorder.stop();
 }
 
 /** Downloads the recording, named for when it began. */
 export function download() {
-    Object.assign(document.createElement('a'), { href: url, download: name })
+    Object.assign(
+        document.createElement('a'),
+        { href: recordingUrl, download: fileName })
         .click();
     removeEventListener('beforeunload', confirmLeave);
 }
@@ -82,7 +85,7 @@ export function download() {
 /** Deletes the recording, stopping it first if need be. */
 export async function discard() {
     stop();
-    await stopping;
-    URL.revokeObjectURL(url);
+    await whenStopped;
+    URL.revokeObjectURL(recordingUrl);
     removeEventListener('beforeunload', confirmLeave);
 }

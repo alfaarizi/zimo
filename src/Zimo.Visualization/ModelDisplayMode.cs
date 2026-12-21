@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 namespace Zimo.Visualization;
 
 /// <summary>Specifies what a box draws of its model.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<ModelDisplay>))]
-public enum ModelDisplay
+[JsonConverter(typeof(JsonStringEnumConverter<ModelDisplayMode>))]
+public enum ModelDisplayMode
 {
     Mesh = 0,
 
@@ -21,5 +21,11 @@ public enum ModelDisplay
     CoveringCircles = 3,
 
     /// <summary>Obsolete. Boxes saved with it are dropped on load.</summary>
-    InscribedCircles = 4
+    InscribedCircles = 4,
+
+    /// <summary>
+    /// The landing gear on the ground, its track across the main gear, its
+    /// wheelbase to the towed gear and how far a tug may turn that gear.
+    /// </summary>
+    LandingGear = 5
 }

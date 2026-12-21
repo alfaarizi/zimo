@@ -5,13 +5,13 @@ using Zimo.Visualization;
 
 namespace Zimo.UI.Collisions;
 
-using ModelColliders = (ColliderTree Tree, Point2d Center);
+using ModelCollider = (CompoundShape Collider, Point2d Center);
 using PlacedCollider = (
     string Id,
-    ColliderTree Tree,
+    CompoundShape Collider,
     Pose2d Pose,
     Circle2d BoundingCircle);
-using PairHits = (int[] Hits, int[] OtherHits);
+using PairHits = (HashSet<int> PrismIndices, HashSet<int> OtherPrismIndices);
 
 /// <summary>
 /// The collider of each model, by url, and which prisms in a scene intersect
@@ -23,7 +23,7 @@ using PairHits = (int[] Hits, int[] OtherHits);
 /// </remarks>
 public sealed class CollisionModel
 {
-    private readonly Dictionary<string, ModelColliders> _models
+    private readonly Dictionary<string, ModelCollider> _models
         = new(StringComparer.Ordinal);
 
     // The last check's colliders, and the hits of each pair of them that
@@ -37,13 +37,12 @@ public sealed class CollisionModel
     public long Version { get; private set; }
 
     /// <summary>
-    /// Sets the collider of the model at <paramref name="url"/>, its prisms'
-    /// tree in the model's frame, and the point of that frame drawn at its box's
-    /// center.
+    /// Sets the collider of the model at <paramref name="url"/>, in the model's
+    /// frame, and the point of that frame drawn at its box's center.
     /// </summary>
-    public void SetCollider(string url, ColliderTree tree, Point2d center)
+    public void SetCollider(string url, CompoundShape collider, Point2d center)
     {
-        _models[url] = (tree, center);
+        _models[url] = (collider, center);
         Version++;
     }
 
@@ -54,24 +53,24 @@ public sealed class CollisionModel
     public Dictionary<string, int[]> FindCollisions(Scene scene)
     {
         Dictionary<string, PlacedCollider> colliders = new(StringComparer.Ordinal);
-        foreach (var (id, box, style) in scene.Boxes)
+        foreach (var (id, box, style, _) in scene.Boxes)
         {
             // A model on a flat box is not drawn.
-            if (style is not { Model: { } url, Display: ModelDisplay.Prisms }
+            if (style is not { Model: { } url, Display: ModelDisplayMode.Prisms }
                 || box.HalfLength == 0
                 || box.HalfWidth == 0
                 || !_models.TryGetValue(url.OriginalString, out var model))
                 continue;
 
             // The model's center sits on the box's.
-            var origin = box.Pose.TransformPoint(
+            var modelOrigin = box.Pose.TransformPoint(
                 new(-model.Center.X, -model.Center.Y));
-            var pose = box.Pose with { X = origin.X, Y = origin.Y };
-            var boundingCircle = model.Tree.BoundingCircle with
+            var pose = box.Pose with { X = modelOrigin.X, Y = modelOrigin.Y };
+            var boundingCircle = model.Collider.BoundingCircle with
             {
-                Center = pose.TransformPoint(model.Tree.BoundingCircle.Center)
+                Center = pose.TransformPoint(model.Collider.BoundingCircle.Center)
             };
-            colliders[id] = (id, model.Tree, pose, boundingCircle);
+            colliders[id] = (id, model.Collider, pose, boundingCircle);
         }
 
         HashSet<string> changedIds = new(StringComparer.Ordinal);
@@ -92,55 +91,52 @@ public sealed class CollisionModel
                 continue;
 
             // Each pair once, by its earlier id when both changed.
-            foreach (var other in colliders.Values)
-                if (other.Id != id
-                    && !(changedIds.Contains(other.Id)
-                        && string.CompareOrdinal(other.Id, id) < 0))
-                    CheckPair(collider, other);
+            foreach (var otherCollider in colliders.Values)
+                if (otherCollider.Id != id
+                    && !(changedIds.Contains(otherCollider.Id)
+                        && string.CompareOrdinal(otherCollider.Id, id) < 0))
+                    CheckPair(collider, otherCollider);
         }
         _lastColliders = colliders;
 
-        Dictionary<string, List<int>> hits = new(StringComparer.Ordinal);
-        foreach (var ((id, otherId), (pairHits, otherPairHits)) in _pairHits)
+        Dictionary<string, HashSet<int>> hitIndicesById
+            = new(StringComparer.Ordinal);
+        foreach (var ((id, otherId), (prismIndices, otherPrismIndices)) in _pairHits)
         {
-            AddHits(id, pairHits);
-            AddHits(otherId, otherPairHits);
+            AddHits(id, prismIndices);
+            AddHits(otherId, otherPrismIndices);
         }
         // In scene order, so an unchanged result serializes the same.
         return colliders.Keys
-            .Where(hits.ContainsKey)
-            .ToDictionary(id => id, id => hits[id].Distinct().Order().ToArray());
+            .Where(hitIndicesById.ContainsKey)
+            .ToDictionary(
+                id => id,
+                id => hitIndicesById[id].Order().ToArray());
 
-        void AddHits(string id, int[] prismIndices)
+        void AddHits(string id, HashSet<int> prismIndices)
         {
-            if (!hits.TryGetValue(id, out var hitIndices))
-                hits[id] = hitIndices = [];
-            hitIndices.AddRange(prismIndices);
+            if (!hitIndicesById.TryGetValue(id, out var hitIndices))
+                hitIndicesById[id] = hitIndices = [];
+            hitIndices.UnionWith(prismIndices);
         }
-    }
 
-    // Records the prisms of each that intersect a prism of the other.
-    private void CheckPair(PlacedCollider collider, PlacedCollider other)
-    {
-        if (!collider.BoundingCircle.Intersects(other.BoundingCircle))
-            return;
+        // Records the prisms of each that intersect a prism of the other.
+        void CheckPair(PlacedCollider collider, PlacedCollider otherCollider)
+        {
+            if (!collider.BoundingCircle.Intersects(otherCollider.BoundingCircle))
+                return;
 
-        var hits = new bool[collider.Tree.Prisms.Length];
-        var otherHits = new bool[other.Tree.Prisms.Length];
-        collider.Tree.FindIntersections(
-            collider.Pose,
-            other.Tree,
-            other.Pose,
-            hits,
-            otherHits);
-        if (hits.Contains(true))
-            _pairHits[(collider.Id, other.Id)]
-                = (ToIndices(hits), ToIndices(otherHits));
-
-        static int[] ToIndices(bool[] marks)
-            => [.. marks
-                .Index()
-                .Where(mark => mark.Item)
-                .Select(mark => mark.Index)];
+            HashSet<int> hitPrismIndices = [];
+            HashSet<int> otherHitPrismIndices = [];
+            collider.Collider.FindIntersections(
+                collider.Pose,
+                otherCollider.Collider,
+                otherCollider.Pose,
+                hitPrismIndices,
+                otherHitPrismIndices);
+            if (hitPrismIndices.Count > 0)
+                _pairHits[(collider.Id, otherCollider.Id)]
+                    = (hitPrismIndices, otherHitPrismIndices);
+        }
     }
 }
