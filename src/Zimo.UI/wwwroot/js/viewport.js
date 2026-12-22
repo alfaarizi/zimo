@@ -12,7 +12,7 @@ import {
     createLabel,
     disposeColliderPart,
     disposeColliderShapes,
-    setMaxSteerAngle
+    setMaxTowingAngle
 } from './colliders.js';
 import { createGizmo } from './gizmo.js';
 import {
@@ -412,7 +412,7 @@ function createViewport() {
                 if (isCollider) {
                     colorColliderPart(
                         model, material.color, collidingIndicesById[name]);
-                    setMaxSteerAngle(model, userData.maxSteerAngle);
+                    setMaxTowingAngle(model, userData.maxTowingAngle);
                 }
 
                 const scaleX = 1 / (2 * box.halfLength);
@@ -482,7 +482,7 @@ function createViewport() {
         const boxes = JSON.parse(json)
             .sort((first, second) => first.style.zIndex - second.style.zIndex);
 
-        for (const { id, box, style, maxSteerAngle } of boxes) {
+        for (const { id, box, style, maxTowingAngle } of boxes) {
             const isWireframe = style.fillMode === 'Wireframe';
             let object = objectsById.get(id);
 
@@ -521,7 +521,7 @@ function createViewport() {
             object.material.color.setHex(style.color);
             object.renderOrder = drawOrder.length;
             object.userData.box = box;
-            object.userData.maxSteerAngle = maxSteerAngle;
+            object.userData.maxTowingAngle = maxTowingAngle;
             object.userData.revision = boxesRevision;
             setModel(object, style.model, style.display);
             drawOrder.push(object);

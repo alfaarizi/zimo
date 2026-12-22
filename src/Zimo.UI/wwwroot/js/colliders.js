@@ -23,9 +23,9 @@ const EDGE_MATERIAL_OPTIONS = {
 const WHEEL_RADIUS = 0.2;
 // Lengths to the centimeter, as published aircraft data gives them.
 const LENGTH_DIGITS = 2;
-// Radius of the towed gear's steering wedge, a fraction of the wheelbase, so
-// it scales with the aircraft.
-const STEER_WEDGE_FRACTION = 0.3;
+// Radius of the wedge of towing angles about the towed gear, a fraction of
+// the wheelbase, so it scales with the aircraft.
+const TOWING_WEDGE_FRACTION = 0.3;
 
 // Colliding prisms turn the scene's hit red, edges and faces. Based on MoveIt,
 // which draws colliding links red.
@@ -283,7 +283,7 @@ export function createColliderPart(shapes, display) {
     part.add(new THREE.LineSegments(getGeometry(), edge));
     if (display === 'LandingGear') {
         part.userData.landingGear = shapes.landingGear;
-        // Then the group that setMaxSteerAngle draws in.
+        // Then the group that setMaxTowingAngle draws in.
         part.add(new THREE.Group(), ...createLandingGearLabels());
     }
     return part;
@@ -319,10 +319,10 @@ export function colorColliderPart(part, color, collidingIndices = []) {
 }
 
 /**
- * Draws how far a landing gear part's towed gear steers, the max steer angle
- * in degrees, or that it isn't set. Rebuilt only when it changes.
+ * Draws how far a tug may turn a landing gear part's towed gear, the max
+ * towing angle in degrees, or that it isn't set. Rebuilt only when it changes.
  */
-export function setMaxSteerAngle(part, maxSteerAngle) {
+export function setMaxTowingAngle(part, maxTowingAngle) {
     // On the wedge's circle about the towed gear.
     function getWedgePoint(angle) {
         return {
@@ -332,10 +332,10 @@ export function setMaxSteerAngle(part, maxSteerAngle) {
     }
 
     const { landingGear } = part.userData;
-    if (!landingGear || part.userData.maxSteerAngle === maxSteerAngle)
+    if (!landingGear || part.userData.maxTowingAngle === maxTowingAngle)
         return;
 
-    part.userData.maxSteerAngle = maxSteerAngle;
+    part.userData.maxTowingAngle = maxTowingAngle;
     const [lines, wedge] = part.children;
     disposeOverlay(wedge);
     // Removing its label removes the label's element.
@@ -346,28 +346,28 @@ export function setMaxSteerAngle(part, maxSteerAngle) {
         wheelbase,
         floorZ: z
     } = landingGear;
-    if (maxSteerAngle === null) {
+    if (maxTowingAngle === null) {
         wedge.add(createLabel(
-            'Max steer angle not set', towedGear.x, towedGear.y, z));
+            'Max towing angle not set', towedGear.x, towedGear.y, z));
         return;
     }
 
     // Two rays either side of the line from the main gear, and the arc
     // between them, on the ground.
-    const radius = STEER_WEDGE_FRACTION * wheelbase;
+    const radius = TOWING_WEDGE_FRACTION * wheelbase;
     const heading = Math.atan2(towedGear.y - mainGear.y, towedGear.x - mainGear.x);
-    const maxSteerRadians = THREE.MathUtils.degToRad(maxSteerAngle);
-    const startAngle = heading - maxSteerRadians;
+    const maxTowingRadians = THREE.MathUtils.degToRad(maxTowingAngle);
+    const startAngle = heading - maxTowingRadians;
     const start = getWedgePoint(startAngle);
-    const end = getWedgePoint(heading + maxSteerRadians);
+    const end = getWedgePoint(heading + maxTowingRadians);
     const segments = [towedGear.x, towedGear.y, z, start.x, start.y, z];
-    pushArc(segments, towedGear, radius, startAngle, 2 * maxSteerRadians, z);
+    pushArc(segments, towedGear, radius, startAngle, 2 * maxTowingRadians, z);
     segments.push(end.x, end.y, z, towedGear.x, towedGear.y, z);
     const edges = new THREE.LineSegments(createGeometry(segments), lines.material);
     edges.renderOrder = lines.renderOrder;
     const labelPoint = getWedgePoint(heading);
     wedge.add(edges, createLabel(
-        `±${maxSteerAngle}°`, labelPoint.x, labelPoint.y, z));
+        `±${maxTowingAngle}°`, labelPoint.x, labelPoint.y, z));
 }
 
 function disposeOverlay(overlay) {

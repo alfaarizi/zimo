@@ -6,8 +6,8 @@ const HIGHLIGHT_COLOR = 0xffb300;
 
 /**
  * Handles, in world units, to move along X or Y, move in XY and turn about Z.
- * Each step of a drag is passed to transform(drag, pivot, offset, angle), with
- * the drag's number, and the angle counterclockwise seen from above.
+ * Each step of a drag is passed to transform(dragId, pivot, offset, angle),
+ * with the drag's id, and the angle counterclockwise seen from above.
  */
 export function createGizmo(camera, canvas, transform, requestRender, signal) {
     const gizmo = new THREE.Group();
@@ -91,7 +91,7 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
         raycaster.setFromCamera(pointer, camera);
     }
 
-    function hit(event) {
+    function pickHandle(event) {
         if (!gizmo.visible)
             return null;
 
@@ -110,7 +110,7 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
         requestRender();
     }
 
-    function bearing({ x, y }) {
+    function getBearing({ x, y }) {
         return Math.atan2(y - pivot.y, x - pivot.x);
     }
 
@@ -126,7 +126,7 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
                 .setFromNormalAndCoplanarPoint(planeNormal.normalize(), pivot);
         }
 
-        const handle = event.button === 0 ? hit(event) : null;
+        const handle = event.button === 0 ? pickHandle(event) : null;
         const plane = handle && getDragPlane(handle.name);
         if (!plane || !raycaster.ray.intersectPlane(plane, hitPoint))
             return;
@@ -140,7 +140,7 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
             pointerId: event.pointerId,
             plane,
             lastPoint: hitPoint.clone(),
-            angle: bearing(hitPoint)
+            angle: getBearing(hitPoint)
         };
         hover(handle);
     }
@@ -152,7 +152,7 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
 
         if (!drag) {
             if (!event.buttons)
-                hover(hit(event));
+                hover(pickHandle(event));
             return;
         }
 
@@ -164,7 +164,7 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
             return;
 
         if (drag.name === 'z') {
-            const angle = bearing(hitPoint);
+            const angle = getBearing(hitPoint);
             const turn = angle - drag.angle;
             drag.angle = angle;
             // The shortest way, across the -pi and pi bearings.
@@ -187,7 +187,7 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
             return;
 
         drag = null;
-        hover(hit(event));
+        hover(pickHandle(event));
     }
 
     function onPointerLeave() {

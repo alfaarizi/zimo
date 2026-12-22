@@ -42,7 +42,7 @@
 
     private long _lastRenderedHierarchyVersion;
     private string? _lastRevealedId;
-    private bool _disposed;
+    private bool _isDisposed;
 
     protected override void OnInitialized()
         => _hierarchy = new(
@@ -80,7 +80,7 @@
         {
             using var module = await JS.InvokeAsync<IJSInProcessObjectReference>(
                 "import", "./js/scene-tree.js");
-            if (_disposed)
+            if (_isDisposed)
                 return;
             _dotNetHelper = DotNetObjectReference.Create(this);
             _tree = module.Invoke<IJSInProcessObjectReference>(
@@ -109,18 +109,18 @@
             @key="node.Path"
             Size="TreeSize.Small"
             Text="@node.Name"
-            IconStart="@IconFor(node)"
+            IconStart="@GetIcon(node)"
             Expanded="@_hierarchy.IsExpanded(node)"
             ExpandedChanged="@(isExpanded
                 => _hierarchy.SetExpanded(node, isExpanded))"
             data-path="@node.Path"
             data-hidden="@(!Visibility.IsVisible(node.Path))"
-            aria-selected="@AriaSelected(node)">
+            aria-selected="@GetAriaSelected(node)">
             <span
                 slot="aside"
                 class="visibility-toggle"
                 title="Toggle Visibility">
-                <FluentIcon Value="@VisibilityIcon(node)" />
+                <FluentIcon Value="@GetVisibilityIcon(node)" />
             </span>
             @if (_hierarchy.IsExpanded(node))
             {
@@ -136,7 +136,7 @@
             }
         </FluentTreeItem>;
 
-        Icon IconFor(SceneNode node)
+        Icon GetIcon(SceneNode node)
         {
             if (node == _hierarchy.Root)
                 return new Icons.Regular.Size16.Globe();
@@ -149,19 +149,19 @@
                 : new Icons.Regular.Size16.Folder();
         }
 
-        Icon VisibilityIcon(SceneNode node)
+        Icon GetVisibilityIcon(SceneNode node)
             => Visibility.IsVisible(node.Path)
                 ? new Icons.Regular.Size16.Eye()
                 : new Icons.Regular.Size16.EyeOff();
 
-        string? AriaSelected(SceneNode node)
+        string? GetAriaSelected(SceneNode node)
             => !Scene.Contains(node.Path) ? null
                 : Selection.SelectedIds.Contains(node.Path) ? "true" : "false";
     }
 
     public void Dispose()
     {
-        _disposed = true;
+        _isDisposed = true;
         _tree?.InvokeVoid("dispose");
         _tree?.Dispose();
         _dotNetHelper?.Dispose();

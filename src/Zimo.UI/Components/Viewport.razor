@@ -39,7 +39,7 @@
     private (VisibilityModel? Visibility, long Version) _lastSyncedVisibility;
     private (Scene? Scene, long Version, long CollisionsVersion) _lastCheckedScene;
     private string? _lastSyncedCollisions;
-    private bool _disposed;
+    private bool _isDisposed;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -47,7 +47,7 @@
         {
             using var module = await JS.InvokeAsync<IJSInProcessObjectReference>(
                 "import", "./js/viewport.js");
-            if (_disposed)
+            if (_isDisposed)
                 return;
             _dotNetHelper = DotNetObjectReference.Create(this);
             _viewport = module.Invoke<IJSInProcessObjectReference>(
@@ -65,14 +65,14 @@
                     Scene.Boxes, AppJsonContext.Default.IReadOnlyListBoxPrimitive),
                 Selection.SelectedIds,
                 Selection.ActiveId,
-                HiddenIds());
+                GetHiddenIds());
         else
         {
             if (_lastSyncedSelection != (Selection, Selection.Version))
                 _viewport.InvokeVoid(
                     "setSelection", Selection.SelectedIds, Selection.ActiveId);
             if (_lastSyncedVisibility != (Visibility, Visibility.Version))
-                _viewport.InvokeVoid("setVisibility", HiddenIds());
+                _viewport.InvokeVoid("setVisibility", GetHiddenIds());
         }
 
         // Which collider prisms hit others, sent only when that changes.
@@ -95,7 +95,7 @@
             _viewport.InvokeVoid("drawWhenLoaded");
 
         // A list, not an array, which would be passed as the params array.
-        List<string> HiddenIds()
+        List<string> GetHiddenIds()
             => Scene.Boxes
                 .Where(box => !Visibility.IsVisible(box.Id))
                 .Select(box => box.Id)
@@ -110,10 +110,10 @@
     /// Turns the selected objects and their descendants by
     /// <paramref name="angle"/> about <paramref name="pivot"/>, then moves them
     /// by <paramref name="offset"/>, in one step to undo with the rest of the
-    /// <paramref name="drag"/>.
+    /// drag <paramref name="dragId"/>.
     /// </summary>
     [JSInvokable]
-    public Task Transform(int drag, Point2d pivot, Point2d offset, double angle)
+    public Task Transform(int dragId, Point2d pivot, Point2d offset, double angle)
     {
         var before = new Pose2d(pivot.X, pivot.Y, 0);
         var after = new Pose2d(pivot.X + offset.X, pivot.Y + offset.Y, angle);
@@ -129,7 +129,7 @@
                         box.HalfWidth)
                 };
             }),
-            (nameof(Transform), drag));
+            (nameof(Transform), dragId));
 
         StateHasChanged();
         return SceneChanged.InvokeAsync();
@@ -172,7 +172,7 @@
 
     public void Dispose()
     {
-        _disposed = true;
+        _isDisposed = true;
         _viewport?.InvokeVoid("dispose");
         _viewport?.Dispose();
         _dotNetHelper?.Dispose();

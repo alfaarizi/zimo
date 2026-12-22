@@ -17,7 +17,7 @@ export function initialize(host, dotNetHelper) {
         dotNetHelper
             .invokeMethodAsync(method, ...args).catch(console.error);
 
-    const visibleItems = () => [...host.querySelectorAll(ITEM_SELECTOR)]
+    const getVisibleItems = () => [...host.querySelectorAll(ITEM_SELECTOR)]
         .filter(item =>
             !item.parentElement
                 .closest('fluent-tree-item:not([expanded])'));
@@ -25,7 +25,7 @@ export function initialize(host, dotNetHelper) {
     function select(item, { ctrlKey, metaKey, shiftKey }) {
         const isAdditive = ctrlKey || metaKey;
         const path = item.dataset.path;
-        const shownItems = shiftKey && anchorItem ? visibleItems() : [];
+        const shownItems = shiftKey && anchorItem ? getVisibleItems() : [];
         const anchorPosition = shownItems.indexOf(anchorItem);
         const itemPosition = shownItems.indexOf(item);
 
@@ -78,7 +78,7 @@ export function initialize(host, dotNetHelper) {
         if (!item.matches(ITEM_SELECTOR) || event.altKey)
             return;
 
-        const shownItems = visibleItems();
+        const shownItems = getVisibleItems();
         const itemPosition = shownItems.indexOf(item);
         const parentItem = item.parentElement.closest(ITEM_SELECTOR);
         switch (event.key) {

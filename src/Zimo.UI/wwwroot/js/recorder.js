@@ -13,7 +13,7 @@ let fileName;
 const confirmLeave = event => event.preventDefault();
 
 /** Whether the browser can record the tab, as on HTTPS but not phones. */
-export const supported = () =>
+export const isSupported = () =>
     Boolean(recordingType && navigator.mediaDevices?.getDisplayMedia);
 
 /**

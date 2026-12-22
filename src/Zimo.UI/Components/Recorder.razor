@@ -43,7 +43,7 @@
     private IJSInProcessObjectReference? _recorder;
     private ElementReference _button;
     private State _state;
-    private bool _disposed;
+    private bool _isDisposed;
 
     // As m:ss, or h:mm:ss from an hour.
     private string Time => _clock.Elapsed.ToString(
@@ -56,7 +56,7 @@
 
         var recorder = await JS.InvokeAsync<IJSInProcessObjectReference>(
             "import", "./js/recorder.js");
-        if (_disposed || !recorder.Invoke<bool>("supported"))
+        if (_isDisposed || !recorder.Invoke<bool>("isSupported"))
         {
             recorder.Dispose();
             return;
@@ -115,7 +115,7 @@
 
     public void Dispose()
     {
-        _disposed = true;
+        _isDisposed = true;
         _recorder?.InvokeVoid("discard");
         _recorder?.Dispose();
     }

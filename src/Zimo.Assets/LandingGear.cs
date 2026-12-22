@@ -79,15 +79,15 @@ public readonly record struct LandingGear(
                 lowestVertexIndex = vertexIndex;
 
         // Tilts the plane to the vertex of least slope, comparing squared slopes.
-        var (floorX, floorY, floorZ) = vertices[lowestVertexIndex];
-        var floor = new Point2d(floorX, floorY);
+        var (pivotX, pivotY, pivotZ) = vertices[lowestVertexIndex];
+        var pivot = new Point2d(pivotX, pivotY);
         var (edgeEndIndex, edgeRise, edgeSquaredLength) = (-1, 0.0, 0.0);
         for (var vertexIndex = 0; vertexIndex < vertices.Length; vertexIndex++)
         {
             var (x, y, z) = vertices[vertexIndex];
-            var offset = new Point2d(x, y) - floor;
+            var offset = new Point2d(x, y) - pivot;
             var squaredLength = Point2d.Dot(offset, offset);
-            var rise = z - floorZ;
+            var rise = z - pivotZ;
             if (squaredLength >= MinLegSpacing * MinLegSpacing
                 && (edgeEndIndex < 0
                     || rise * rise * edgeSquaredLength
@@ -102,19 +102,19 @@ public readonly record struct LandingGear(
         var edgeLength = Math.Sqrt(edgeSquaredLength);
         var edgeSlope = edgeRise / edgeLength;
         var edgeDirection
-            = (vertices[edgeEndIndex].ToPoint2d() - floor) / edgeLength;
+            = (vertices[edgeEndIndex].ToPoint2d() - pivot) / edgeLength;
         var leftSlope = double.PositiveInfinity;
         var rightSlope = double.NegativeInfinity;
         for (var vertexIndex = 0; vertexIndex < vertices.Length; vertexIndex++)
         {
             var (x, y, z) = vertices[vertexIndex];
-            var offset = new Point2d(x, y) - floor;
+            var offset = new Point2d(x, y) - pivot;
             var across = Point2d.Cross(edgeDirection, offset);
             if (Math.Abs(across) < MinLegSpacing)
                 continue;
 
             var along = Point2d.Dot(edgeDirection, offset);
-            var slope = (z - floorZ - edgeSlope * along) / across;
+            var slope = (z - pivotZ - edgeSlope * along) / across;
             if (across > 0)
                 leftSlope = Math.Min(leftSlope, slope);
             else
@@ -180,7 +180,7 @@ public readonly record struct LandingGear(
         return true;
 
         double GetFloorZ(double x, double y)
-            => floorZ + slopeX * (x - floorX) + slopeY * (y - floorY);
+            => pivotZ + slopeX * (x - pivotX) + slopeY * (y - pivotY);
 
         // Groups nearby patches into legs, using equal patch weights for the centroids.
         static List<Point2d> GroupIntoLegs(List<Point2d> patchCenters)

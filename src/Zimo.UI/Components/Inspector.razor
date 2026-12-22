@@ -14,7 +14,9 @@
         <div class="subject">
             @(ids.Count == 1 ? ids.First() : $"{ids.Count} objects")
         </div>
-        @Fields(EditableProperty.Primitive, [.. ids.Select(id => (object)Scene[id])])
+        @RenderFields(
+            EditableProperty.Primitive,
+            [.. ids.Select(id => (object)Scene[id])])
         @if (Scene.CanAddCollider(ids))
         {
             <button type="button"
@@ -75,7 +77,7 @@
 
     // Inputs for the properties that all the owners have, those of each record
     // in a fieldset.
-    private RenderFragment Fields(
+    private RenderFragment RenderFields(
         EditableProperty owner,
         IReadOnlyList<object> owners)
     {
@@ -88,12 +90,12 @@
                 {
                     <fieldset>
                         <legend>@property.Name</legend>
-                        @Fields(property, [.. values])
+                        @RenderFields(property, [.. values])
                     </fieldset>
                 }
                 else if (property.Type.IsEnum || Parsers.ContainsKey(property.Type))
                 {
-                    @Input(property, values)
+                    @RenderInput(property, values)
                 }
             }
         </text>;
@@ -101,12 +103,12 @@
         // Whether an owner has a property. A model draws in place of its box, so
         // without the box's fill, and a mesh in its own colors. What a model
         // draws is set by Add Collider and Add Landing Gear. Only landing gear
-        // steers.
+        // has a towing angle.
         static bool HasProperty(object owner, EditableProperty property)
             => owner switch
             {
                 BoxPrimitive box
-                    => property.Name != nameof(BoxPrimitive.MaxSteerAngle)
+                    => property.Name != nameof(BoxPrimitive.MaxTowingAngle)
                         || box.Style.Display == ModelDisplayMode.LandingGear,
                 VisualStyle style => property.Name switch
                 {
@@ -123,7 +125,7 @@
             };
     }
 
-    private RenderFragment Input(
+    private RenderFragment RenderInput(
         EditableProperty property,
         IEnumerable<object> values)
     {

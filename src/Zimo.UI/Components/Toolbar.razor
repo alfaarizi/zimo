@@ -11,7 +11,7 @@
 }
 
 <div class="toolbar" role="toolbar" aria-label="Scene" @ref="_host">
-    @Tool("Add Box", "Shift+A", new Icons.Regular.Size20.SquareAdd(), Add)
+    @RenderTool("Add Box", "Shift+A", new Icons.Regular.Size20.SquareAdd(), Add)
     <label title="Import Models (Ctrl+I)">
         <input type="file"
                accept=".glb,.stl"
@@ -25,13 +25,13 @@
     <div class="separator"
          role="separator"
          aria-orientation="vertical"></div>
-    @Tool(
+    @RenderTool(
         "Duplicate",
         "Control+D Meta+D",
         new Icons.Regular.Size20.Copy(),
         Duplicate,
         hasSelection)
-    @Tool(
+    @RenderTool(
         "Delete",
         "Delete Backspace",
         new Icons.Regular.Size20.Delete(),
@@ -40,13 +40,13 @@
     <div class="separator"
          role="separator"
          aria-orientation="vertical"></div>
-    @Tool(
+    @RenderTool(
         "Undo",
         "Control+Z Meta+Z",
         new Icons.Regular.Size20.ArrowUndo(),
         Undo,
         History.CanUndo)
-    @Tool(
+    @RenderTool(
         "Redo",
         "Control+Shift+Z Meta+Shift+Z Control+Y",
         new Icons.Regular.Size20.ArrowRedo(),
@@ -74,7 +74,7 @@
     private ElementReference _host;
     private ElementReference _fileInput;
     private IJSInProcessObjectReference? _toolbar;
-    private bool _disposed;
+    private bool _isDisposed;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -83,26 +83,26 @@
 
         using var module = await JS.InvokeAsync<IJSInProcessObjectReference>(
             "import", "./js/toolbar.js");
-        if (_disposed)
+        if (_isDisposed)
             return;
         _toolbar = module.Invoke<IJSInProcessObjectReference>(
             "initialize", _host);
     }
 
     // A button titled with the first of its shortcuts.
-    private RenderFragment Tool(
+    private RenderFragment RenderTool(
         string name,
         string shortcuts,
         Icon icon,
         Func<Task> action,
-        bool enabled = true)
+        bool isEnabled = true)
         => @<button type="button"
                     title="@($"{name} ({shortcuts.Split(' ')[0]
                         .Replace("Control", "Ctrl")
                         .Replace("Delete", "Del")})")"
                     aria-label="@name"
                     aria-keyshortcuts="@shortcuts"
-                    disabled="@(!enabled)"
+                    disabled="@(!isEnabled)"
                     @onclick="action">
                 <FluentIcon Value="@icon" />
             </button>;
@@ -158,8 +158,8 @@
                     2 * models[modelIndex].HalfWidth);
             }
 
-            var columnCenterXs = CenterSpans(columnLengths);
-            var rowCenterYs = CenterSpans(rowWidths);
+            var columnCenterXs = ComputeSpanCenters(columnLengths);
+            var rowCenterYs = ComputeSpanCenters(rowWidths);
             var centerX = models.Average(model => model.X);
             var centerY = models.Average(model => model.Y);
             return models.Select((model, modelIndex) => model with
@@ -170,7 +170,7 @@
         }
 
         // The centers of spans laid end to end, 1 m apart, around 0.
-        static double[] CenterSpans(double[] spanLengths)
+        static double[] ComputeSpanCenters(double[] spanLengths)
         {
             const double Gap = 1;
             var spanStart
@@ -219,7 +219,7 @@
 
     public void Dispose()
     {
-        _disposed = true;
+        _isDisposed = true;
         _toolbar?.InvokeVoid("dispose");
         _toolbar?.Dispose();
     }

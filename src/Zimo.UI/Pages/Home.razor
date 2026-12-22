@@ -67,7 +67,7 @@
     private IJSInProcessObjectReference? _pageHiddenListener;
     private DotNetObjectReference<Home>? _dotNetHelper;
     private (long Scene, long Selection, long Visibility) _savedVersions;
-    private bool _disposed;
+    private bool _isDisposed;
 
     public Home()
     {
@@ -90,11 +90,11 @@
             if (!scene.TryGetBox("vehicle", out var vehicle))
                 return;
 
-            var hit = scene.TryGetBox("obstacle", out var obstacle)
+            var isColliding = scene.TryGetBox("obstacle", out var obstacle)
                 && vehicle.Box.Intersects(obstacle.Box);
             scene.SetStyle(
                 "vehicle",
-                vehicle.Style with { Color = hit ? 0xc45348u : 0x269568u });
+                vehicle.Style with { Color = isColliding ? 0xc45348u : 0x269568u });
             scene.SetBox("vehicle/bounds", vehicle.Box.GetAabb());
         });
         if (state is not null)
@@ -121,7 +121,7 @@
             "import", "./js/page.js");
         await using var models = await JS.InvokeAsync<IJSObjectReference>(
             "import", "./js/models.js");
-        if (_disposed)
+        if (_isDisposed)
             return;
 
         // Saves at once when the page is hidden, as it is before a reload.
@@ -154,7 +154,7 @@
 
     public void Dispose()
     {
-        _disposed = true;
+        _isDisposed = true;
         _saveTimer.Dispose();
         Save();
         _pageHiddenListener?.InvokeVoid("dispose");

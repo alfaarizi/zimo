@@ -1,0 +1,73 @@
+// Reference tugs, aircraft and articulated vehicles for testing Zimo's
+// kinematics.
+// Lengths in meters, angles in degrees. Each comment says whether a value is
+// published (quoted from a maker's document), derived (computed from published
+// values) or estimated (unsourced; measure or replace).
+{
+  "tugs": {
+    // Front-steer towbarless tug, LEKTRO 88 class.
+    "front-steer-towbarless": {
+      "motionModel": "Ackermann",
+      // Estimated: the turntable cradle's position is not published.
+      "hitchOffset": 0.5,
+      // Published: 92.2 in, LEKTRO AP8800SDA-EZ data sheet.
+      "wheelbase": 2.342,
+      // Derived: the cotangent of the effective angle is the mean of those of
+      // the LEKTRO 88i steer wheels, 70 and 43 degrees.
+      "maxSteerAngle": 54.3
+    },
+    // Differential-drive towbarless tug, Mototok TWIN 7500 NG class.
+    "differential-drive-towbarless": {
+      "motionModel": "DifferentialDrive",
+      // Published: Mototok turns about the nose gear's own pivot.
+      "hitchOffset": 0
+    },
+    // Front-steer towbar tug, Eagle ETT-12 class, facing the aircraft for
+    // pushback.
+    "front-steer-towbar": {
+      "motionModel": "Ackermann",
+      // Derived: the front pintle at the wheelbase plus half the overhang, in
+      // the frame turned around for pushback.
+      "hitchOffset": 2.807,
+      // Published: 90 in, Eagle ETT-12.
+      "wheelbase": 2.286,
+      // Derived: front steer, the 140 in turning radius taken to the outer
+      // front corner with equal overhangs of the 131 in length.
+      "maxSteerAngle": 61.0,
+      // Estimated: the towbar's jackknife limit is not published.
+      "maxTowbarAngle": 80
+    }
+  },
+  "aircraft": {
+    "a320-200": {
+      // Published: wheelbase 12.64 m, track 7.59 m, Airbus A320ceo page; laid
+      // out as LandingGear.TryDetect reports them, heading along +X.
+      "landingGear": {
+        "mainGearCenter": { "x": 0, "y": 0 },
+        "track": 7.59,
+        "towedGearCenter": { "x": 12.64, "y": 0 },
+        "floorZ": 0
+      },
+      // Published, secondary: 95 degrees either side, marked on the nose gear
+      // doors, per A320 ATA 09 training notes; AMM 09-10-00 is not public.
+      "maxTowingAngle": 95
+    }
+  },
+  "articulatedVehicles": {
+    "front-steer-towbarless-a320": {
+      "tug": "front-steer-towbarless",
+      "aircraft": "a320-200"
+    },
+    "differential-drive-towbarless-a320": {
+      "tug": "differential-drive-towbarless",
+      "aircraft": "a320-200"
+    },
+    "front-steer-towbar-a320": {
+      "tug": "front-steer-towbar",
+      "aircraft": "a320-200",
+      // Published: the HYDRO TOWA320 towbar's connecting length; Tronair's
+      // A003817D is 216 in.
+      "towbarLength": 5.2
+    }
+  }
+}
