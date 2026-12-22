@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using Zimo.Core.Geometry;
-using Zimo.UI.Towing;
 using Zimo.Visualization;
 using Zimo.Visualization.Primitives;
 
@@ -13,7 +12,6 @@ internal static class SceneExtensions
 
     private const string PrismsPath = "collider/prisms";
     private const string LandingGearPath = "landing_gear";
-    private const string TugPath = "tug";
 
     // A collider groups the prisms that collide and the circles that collision
     // checks test first.
@@ -44,13 +42,6 @@ internal static class SceneExtensions
         => ids.Any(id => CanAddPart(scene, scene[id], LandingGearPath));
 
     /// <summary>
-    /// Determines whether any object of <paramref name="ids"/> is landing gear
-    /// that can couple a tug.
-    /// </summary>
-    public static bool CanAddTug(this Scene scene, IEnumerable<string> ids)
-        => ids.Any(id => CanAddTugTo(scene, scene[id]));
-
-    /// <summary>
     /// Adds a collider to each object of <paramref name="ids"/> drawn as a mesh
     /// and without one, and returns the ids of the colliders' prisms.
     /// </summary>
@@ -71,31 +62,6 @@ internal static class SceneExtensions
     /// </remarks>
     public static string[] AddLandingGear(this Scene scene, IEnumerable<string> ids)
         => AddParts(scene, ids, LandingGearParts);
-
-    /// <summary>
-    /// Adds a tug of the first preset to each landing gear part of
-    /// <paramref name="ids"/> without one, and returns the tugs' ids.
-    /// </summary>
-    /// <remarks>
-    /// The tug is a child of its landing gear, so it moves, hides, copies and
-    /// deletes with it. A scene rule poses it from the hitch angles.
-    /// </remarks>
-    public static string[] AddTugs(this Scene scene, IEnumerable<string> ids)
-    {
-        BoxPrimitive[] tugs =
-        [
-            .. ids
-                .Select(id => scene[id])
-                .Where(box => CanAddTugTo(scene, box))
-                .Select(box => new BoxPrimitive(
-                    $"{box.Id}/{TugPath}",
-                    box.Box,
-                    Scene.DefaultStyle,
-                    Tug: VehicleLibrary.Presets.Keys.First()))
-        ];
-        scene.SetBoxes(tugs);
-        return [.. tugs.Select(tug => tug.Id)];
-    }
 
     /// <summary>
     /// Replaces each object of <paramref name="ids"/> with
@@ -182,10 +148,6 @@ internal static class SceneExtensions
     public static void Delete(this Scene scene, IReadOnlySet<string> ids)
         => scene.ReplaceBoxes([.. scene.Boxes.Where(
             box => !ScenePath.GetAncestorsAndSelf(box.Id).Any(ids.Contains))]);
-
-    private static bool CanAddTugTo(Scene scene, BoxPrimitive box)
-        => box.Style.Display == ModelDisplayMode.LandingGear
-            && !scene.Contains($"{box.Id}/{TugPath}");
 
     private static bool CanAddPart(Scene scene, BoxPrimitive box, string path)
         => box.Style is { Model: not null, Display: ModelDisplayMode.Mesh }

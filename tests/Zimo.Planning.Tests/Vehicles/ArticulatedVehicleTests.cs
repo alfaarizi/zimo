@@ -63,21 +63,38 @@ public class ArticulatedVehicleTests
     [InlineData("front-steer-towbarless-a320")]
     [InlineData("differential-drive-towbarless-a320")]
     [InlineData("front-steer-towbar-a320")]
-    public void CreateState_ThenGetAircraftPose_ReturnsTheAircraftPose(string id)
+    public void Couple_TugNearTheTowedGear_KeepsItsHeadingAndTheAircraft(
+        string id)
     {
         var vehicle = Playground.Load().CreateArticulatedVehicle(id);
         var aircraftPose = new Pose2d(3, -4, 2.5);
+        var towedGear = aircraftPose.TransformPoint(
+            new(vehicle.LandingGear.Wheelbase, 0));
+        // The hitch 0.3 m off the gear, or off the towbar's reach, and the tug
+        // turned past pi from the aircraft.
+        var heading = aircraftPose.Theta + 3.5;
+        var hitch = towedGear + ((vehicle.TowbarLength ?? 0) + 0.3)
+            * new Point2d(Math.Cos(heading - 0.4), Math.Sin(heading - 0.4));
+        var tugPose = new Pose2d(0, 0, heading);
+        tugPose = tugPose with
+        {
+            X = hitch.X + vehicle.Tug.HitchOffset * tugPose.CosTheta,
+            Y = hitch.Y + vehicle.Tug.HitchOffset * tugPose.SinTheta
+        };
 
-        var state = vehicle.CreateState(aircraftPose, 60 * Degree, -40 * Degree);
+        var state = vehicle.Couple(tugPose, aircraftPose);
         var pose = vehicle.GetAircraftPose(state);
 
+        Assert.Equal(heading, state.TugPose.Theta);
         Assert.Equal(aircraftPose.X, pose.X, 1e-12);
         Assert.Equal(aircraftPose.Y, pose.Y, 1e-12);
-        Assert.Equal(aircraftPose.Theta, pose.Theta, 1e-12);
-        Assert.Equal(60 * Degree, state.TowingAngle);
+        // The same heading, up to whole turns.
         Assert.Equal(
-            vehicle.TowbarLength is null ? 0 : -40 * Degree,
-            state.TowbarAngle);
+            0,
+            Math.IEEERemainder(pose.Theta - aircraftPose.Theta, Math.Tau),
+            1e-12);
+        Assert.InRange(state.TowingAngle, -Math.PI, Math.PI);
+        Assert.InRange(state.TowbarAngle, -Math.PI, Math.PI);
     }
 
     [Fact]

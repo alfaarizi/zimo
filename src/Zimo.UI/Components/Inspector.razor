@@ -2,7 +2,6 @@
 @using System.Text.RegularExpressions
 @using Zimo.UI.Editing
 @using Zimo.UI.Selection
-@using Zimo.UI.Towing
 @using Zimo.Visualization
 @using Zimo.Visualization.Primitives
 
@@ -34,14 +33,6 @@
                 Add Landing Gear
             </button>
         }
-        @if (Scene.CanAddTug(ids))
-        {
-            <button type="button"
-                    class="action"
-                    @onclick="() => AddParts(Scene.AddTugs)">
-                Add Tug
-            </button>
-        }
     </section>
 }
 
@@ -60,12 +51,6 @@
             NumberStyles.HexNumber,
             Invariant,
             out var value) ? value : null
-    };
-
-    // The values that each text property, by name, may take.
-    private static readonly Dictionary<string, IEnumerable<string>> Choices = new()
-    {
-        [nameof(BoxPrimitive.Tug)] = VehicleLibrary.Presets.Keys
     };
 
     // Between a name's words, where a long name may wrap.
@@ -108,8 +93,7 @@
                         @RenderFields(property, [.. values])
                     </fieldset>
                 }
-                else if (GetChoices(property) is not null
-                    || Parsers.ContainsKey(property.Type))
+                else if (property.Type.IsEnum || Parsers.ContainsKey(property.Type))
                 {
                     @RenderInput(property, values)
                 }
@@ -119,25 +103,13 @@
         // Whether an owner has a property. A model draws in place of its box, so
         // without the box's fill, and a mesh in its own colors. What a model
         // draws is set by Add Collider and Add Landing Gear. Only landing gear
-        // has a max towing angle. A tug's box follows from its hitch angles,
-        // and only a towbar has a towbar angle.
+        // has a towing angle.
         static bool HasProperty(object owner, EditableProperty property)
             => owner switch
             {
-                BoxPrimitive box => property.Name switch
-                {
-                    nameof(BoxPrimitive.MaxTowingAngle)
-                        => box.Style.Display == ModelDisplayMode.LandingGear,
-                    nameof(BoxPrimitive.Box) => box.Tug is null,
-                    nameof(BoxPrimitive.Tug) or nameof(BoxPrimitive.TowingAngle)
-                        => box.Tug is not null,
-                    nameof(BoxPrimitive.TowbarAngle)
-                        => box.Tug is { } presetId
-                            && VehicleLibrary.Presets.TryGetValue(
-                                presetId, out var preset)
-                            && preset.TowbarLength is not null,
-                    _ => true
-                },
+                BoxPrimitive box
+                    => property.Name != nameof(BoxPrimitive.MaxTowingAngle)
+                        || box.Style.Display == ModelDisplayMode.LandingGear,
                 VisualStyle style => property.Name switch
                 {
                     nameof(VisualStyle.Color) => style is not
@@ -167,7 +139,7 @@
             <span>
                 @((MarkupString)CamelCaseWordStart.Replace(property.Name, "<wbr>"))
             </span>
-            @if (GetChoices(property) is { } choices)
+            @if (property.Type.IsEnum)
             {
                 <select value="@(Format(value) ?? "")"
                         aria-invalid="@ariaInvalid"
@@ -177,9 +149,9 @@
                             return Edit(property, e);
                         }">
                     <option value="" hidden>Mixed</option>
-                    @foreach (var choice in choices)
+                    @foreach (var name in Enum.GetNames(property.Type))
                     {
-                        <option>@choice</option>
+                        <option>@name</option>
                     }
                 </select>
             }
@@ -213,12 +185,6 @@
             _ => Convert.ToString(value, Invariant)
         };
     }
-
-    // The values that an enum or a text property may take, else null.
-    private static IEnumerable<string>? GetChoices(EditableProperty property)
-        => property.Type.IsEnum
-            ? Enum.GetNames(property.Type)
-            : Choices.GetValueOrDefault(property.Name);
 
     private static object? ParseDouble(string text)
         => double.TryParse(text, NumberStyles.Float, Invariant, out var value)
@@ -267,6 +233,6 @@
         static object? Parse(Type type, string text)
             => type.IsEnum
                 ? Enum.TryParse(type, text, out var value) ? value : null
-                : Parsers.TryGetValue(type, out var parse) ? parse(text) : text;
+                : Parsers[type](text);
     }
 }

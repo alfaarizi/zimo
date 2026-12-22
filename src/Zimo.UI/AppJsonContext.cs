@@ -22,6 +22,6 @@ namespace Zimo.UI;
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(WorkspaceState))]
 [JsonSerializable(typeof(VehicleLibrary.KinematicsPlayground))]
-[JsonSerializable(typeof(IReadOnlyDictionary<string, TugModel>))]
+[JsonSerializable(typeof(IReadOnlyDictionary<string, VehicleLibrary.TugModel>))]
 [JsonSerializable(typeof(Dictionary<string, TowingShapes>))]
 internal sealed partial class AppJsonContext : JsonSerializerContext;

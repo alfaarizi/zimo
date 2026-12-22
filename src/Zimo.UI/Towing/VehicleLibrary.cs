@@ -1,23 +1,26 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Zimo.Core.Numerics;
 using Zimo.Planning.Vehicles;
 
 namespace Zimo.UI.Towing;
 
 /// <summary>
-/// The tugs that a landing gear part can couple: the kinematics playground's
-/// articulated vehicles, each its tug, its towbar, if any, and its tug's model.
+/// The tugs of the kinematics playground's articulated vehicles, each with its
+/// towbar, if any, by the url of its model.
 /// </summary>
 /// <remarks>
-/// A preset couples the aircraft of the scene, so the playground's aircraft go
-/// unused. Based on the vehicle libraries of swept path tools.
+/// An object drawing one of these models is that tug, as its url names the
+/// model's content. A tug couples the aircraft of the scene, so the
+/// playground's aircraft go unused. Based on the vehicle libraries of swept
+/// path tools.
 /// </remarks>
 internal static class VehicleLibrary
 {
-    /// <summary>Gets the presets by id, in the playground's order.</summary>
-    public static IReadOnlyDictionary<string, TugPreset> Presets { get; } = Load();
+    /// <summary>Gets the tugs by their models' urls.</summary>
+    public static IReadOnlyDictionary<string, Tug> Tugs { get; } = Load();
 
-    private static Dictionary<string, TugPreset> Load()
+    private static Dictionary<string, Tug> Load()
     {
         var (tugs, articulatedVehicles) = Read(
             "kinematics-playground.json",
@@ -25,12 +28,12 @@ internal static class VehicleLibrary
         var models = Read(
             "tug-models.json",
             AppJsonContext.Default.IReadOnlyDictionaryStringTugModel);
-        return articulatedVehicles.ToDictionary(
-            entry => entry.Key,
-            entry => new TugPreset(
-                tugs[entry.Value.Tug],
-                entry.Value.TowbarLength,
-                models[entry.Value.Tug]));
+        return articulatedVehicles.Values.ToDictionary(
+            vehicle => models[vehicle.Tug].Url.OriginalString,
+            vehicle => new Tug(
+                tugs[vehicle.Tug],
+                vehicle.TowbarLength,
+                models[vehicle.Tug].Center));
 
         static T Read<T>(string name, JsonTypeInfo<T> typeInfo)
         {
@@ -47,4 +50,6 @@ internal static class VehicleLibrary
     internal sealed record ArticulatedVehicleEntry(
         string Tug,
         double? TowbarLength = null);
+
+    internal sealed record TugModel(Uri Url, Point2d Center);
 }

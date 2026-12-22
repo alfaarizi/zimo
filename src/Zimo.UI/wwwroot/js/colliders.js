@@ -379,31 +379,21 @@ export function setMaxTowingAngle(part, maxTowingAngle) {
 }
 
 /**
- * Draws on a landing gear part's wedge the tug that it couples, as parsed
- * from .NET's TowingShapes JSON: the towing angle as a needle along the tug
- * or towbar, and the towbar to the tug, if any, each red past its limit.
- * Rebuilt only when it changes.
+ * Draws on a landing gear part's wedge the towing angle of the tug coupled to
+ * it, as parsed from .NET's TowingShapes JSON, as a needle along the tug or
+ * its towbar, red past the max towing angle. Rebuilt only when it changes.
  */
 export function setTowing(part, towing = null) {
-    // Lines from the towed gear, red when the angle drawn is past its limit.
-    function addLines(end, isExceeded) {
-        const lines = new THREE.LineSegments(
-            createGeometry([towedGear.x, towedGear.y, z, end.x, end.y, z]),
-            isExceeded ? part.userData.materials.exceeded : edgeLines.material);
-        lines.renderOrder = edgeLines.renderOrder;
-        overlay.add(lines);
-    }
-
     const { landingGear } = part.userData;
     const towingKey = JSON.stringify(towing);
     if (!landingGear || part.userData.towingKey === towingKey)
         return;
 
     part.userData.towingKey = towingKey;
-    const [edgeLines, , overlay] = part.children;
-    disposeOverlay(overlay);
+    const [lines, , needle] = part.children;
+    disposeOverlay(needle);
     // Removing its label removes the label's element.
-    overlay.clear();
+    needle.clear();
     if (!towing)
         return;
 
@@ -413,22 +403,22 @@ export function setTowing(part, towing = null) {
         wheelbase,
         floorZ: z
     } = landingGear;
-    const { towingAngle, isTowingAngleExceeded, hitch, isTowbarAngleExceeded }
-        = towing;
+    const { towingAngle, isTowingAngleExceeded } = towing;
     const radius = TOWING_WEDGE_FRACTION * wheelbase;
     const angle = Math.atan2(towedGear.y - mainGear.y, towedGear.x - mainGear.x)
         + THREE.MathUtils.degToRad(towingAngle);
     const direction = { x: Math.cos(angle), y: Math.sin(angle) };
-    addLines(
-        {
-            x: towedGear.x + radius * direction.x,
-            y: towedGear.y + radius * direction.y
-        },
-        isTowingAngleExceeded);
-    if (hitch)
-        addLines(hitch, isTowbarAngleExceeded);
+    const edges = new THREE.LineSegments(
+        createGeometry([
+            towedGear.x, towedGear.y, z,
+            towedGear.x + radius * direction.x,
+            towedGear.y + radius * direction.y,
+            z
+        ]),
+        isTowingAngleExceeded ? part.userData.materials.exceeded : lines.material);
+    edges.renderOrder = lines.renderOrder;
     const labelReach = TOWING_LABEL_REACH * radius;
-    overlay.add(createLabel(
+    needle.add(edges, createLabel(
         `${Number(towingAngle.toFixed(ANGLE_DIGITS))}°`,
         towedGear.x + labelReach * direction.x,
         towedGear.y + labelReach * direction.y,

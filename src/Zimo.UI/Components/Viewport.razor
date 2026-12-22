@@ -45,6 +45,8 @@
     private string? _lastSyncedCollisions;
     private (Scene? Scene, long Version, long TowingVersion) _lastPosedScene;
     private string? _lastSyncedTowing;
+    // The drag under way, its selection's poses at its start, and its motion.
+    private (int Id, Dictionary<string, Pose2d> StartPoses, Pose2d Motion) _drag;
     private bool _isDisposed;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -131,11 +133,24 @@
     /// by <paramref name="offset"/>, in one step to undo with the rest of the
     /// drag <paramref name="dragId"/>.
     /// </summary>
+    /// <remarks>
+    /// Moves them by the drag's motion from where it started, as Blender's and
+    /// Unity's gizmos do, so a rule that holds one, as coupling holds a tug,
+    /// lets go once the drag pulls it away.
+    /// </remarks>
     [JSInvokable]
     public Task Transform(int dragId, Point2d pivot, Point2d offset, double angle)
     {
-        var before = new Pose2d(pivot.X, pivot.Y, 0);
-        var after = new Pose2d(pivot.X + offset.X, pivot.Y + offset.Y, angle);
+        if (_drag.Id != dragId)
+            _drag = (
+                dragId,
+                Selection.SelectedIds.ToDictionary(
+                    id => id,
+                    id => Scene[id].Box.Pose),
+                default);
+        _drag.Motion = _drag.Motion.MoveWith(
+            new(pivot.X, pivot.Y, 0),
+            new(pivot.X + offset.X, pivot.Y + offset.Y, angle));
         History.Record(
             () => Scene.Edit(Selection.SelectedIds, primitive =>
             {
@@ -143,7 +158,9 @@
                 return primitive with
                 {
                     Box = new(
-                        box.Pose.MoveWith(before, after),
+                        _drag.StartPoses
+                            .GetValueOrDefault(primitive.Id, box.Pose)
+                            .MoveWith(default, _drag.Motion),
                         box.HalfLength,
                         box.HalfWidth)
                 };

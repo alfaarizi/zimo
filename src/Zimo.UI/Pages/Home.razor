@@ -100,7 +100,7 @@
                 vehicle.Style with { Color = isColliding ? 0xc45348u : 0x269568u });
             scene.SetBox("vehicle/bounds", vehicle.Box.GetAabb());
         });
-        _scene.AddRule(_towing.PoseTugs);
+        _scene.AddRule(_towing.CoupleTugs);
         if (state is not null)
         {
             _selection.Select(

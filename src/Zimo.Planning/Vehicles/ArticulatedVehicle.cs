@@ -75,40 +75,40 @@ public sealed record ArticulatedVehicle
     }
 
     /// <summary>
-    /// Creates a vehicle state from an aircraft pose and hitch angles.
+    /// Couples a tug near the aircraft's towed gear, moving the tug's hitch, or
+    /// its towbar's far end, onto the gear while keeping the tug's heading.
     /// </summary>
+    /// <param name="tugPose">The tug's base link pose, near coupling.</param>
     /// <param name="aircraftPose">
     /// The pose at the main gear center, heading toward the towed gear.
     /// </param>
-    /// <param name="towingAngle">The towing angle, in radians.</param>
-    /// <param name="towbarAngle">
-    /// The towbar angle, in radians. Ignored for towbarless towing.
-    /// </param>
-    /// <remarks>Inverse of <see cref="GetAircraftPose"/>.</remarks>
-    public ArticulatedVehicleState CreateState(
-        Pose2d aircraftPose,
-        double towingAngle,
-        double towbarAngle = 0)
+    /// <returns>The coupled state, with hitch angles in [-π, π].</returns>
+    /// <remarks>
+    /// The towbar pivots at the tug's hitch, so it reaches the gear from the
+    /// tug's side. <see cref="GetAircraftPose"/> of the state returns
+    /// <paramref name="aircraftPose"/>.
+    /// </remarks>
+    public ArticulatedVehicleState Couple(Pose2d tugPose, Pose2d aircraftPose)
     {
-        // Computes the tug hitch position from the aircraft's towed gear.
+        // The leading unit's heading, the tug's or its towbar's, and the hitch.
+        var heading = tugPose.Theta;
         var hitch = aircraftPose.TransformPoint(new(_aircraftWheelbase, 0));
-        var heading = aircraftPose.Theta + towingAngle;
         if (TowbarLength is { } towbarLength)
         {
+            var toHitch = tugPose.TransformPoint(new(-Tug.HitchOffset, 0)) - hitch;
+            heading = Math.Atan2(toHitch.Y, toHitch.X);
             var (sin, cos) = Math.SinCos(heading);
             hitch += towbarLength * new Point2d(cos, sin);
-            heading += towbarAngle;
         }
 
-        var tugPose = new Pose2d(0, 0, heading);
         return new(
             tugPose with
             {
                 X = hitch.X + Tug.HitchOffset * tugPose.CosTheta,
                 Y = hitch.Y + Tug.HitchOffset * tugPose.SinTheta
             },
-            towingAngle,
-            TowbarLength is null ? 0 : towbarAngle);
+            Math.IEEERemainder(heading - aircraftPose.Theta, Math.Tau),
+            Math.IEEERemainder(tugPose.Theta - heading, Math.Tau));
     }
 
     /// <summary>
