@@ -11,7 +11,7 @@ internal static class Meshes
     /// <paramref name="missingFaceIndices"/>.
     /// </summary>
     /// <remarks>
-    /// Faces in the order -x, +x, -y, +y, -z, +z. In the scene frame -z is up.
+    /// Faces in the order -x, +x, -y, +y, -z, +z. In the scene frame +z is up.
     /// </remarks>
     internal static (double[] Positions, int[] Indices) CreateBox(
         Point3d min,

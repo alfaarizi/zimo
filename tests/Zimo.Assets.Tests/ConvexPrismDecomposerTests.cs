@@ -1,8 +1,10 @@
+using Zimo.Assets.Tests.Voxels;
+using Zimo.Assets.Voxels;
 using Zimo.Core.Geometry;
 
 namespace Zimo.Assets.Tests;
 
-public sealed class PrismDecomposerTests
+public sealed class ConvexPrismDecomposerTests
 {
     private const double CellSize = 0.1;
     private const double Tolerance = 0.1;
@@ -16,9 +18,11 @@ public sealed class PrismDecomposerTests
     public void Decompose_Box_GivesOnePrism()
     {
         var (positions, indices) = Meshes.CreateBox((0, 0, 0), (1, 2, 0.5));
-        var solid = SpanField.Rasterize(positions, indices, CellSize);
 
-        var prisms = PrismDecomposer.Decompose(solid, Tolerance);
+        var prisms = ConvexPrismDecomposer.Decompose(
+            new(positions, indices),
+            CellSize,
+            Tolerance);
 
         Assert.Single(prisms);
     }
@@ -37,27 +41,27 @@ public sealed class PrismDecomposerTests
                 var width = 0.2 + random.NextDouble();
                 return Meshes.CreateBox((x, y, z), (x + length, y + width, z + 0.2));
             })]);
-        var solid = SpanField.Rasterize(positions, indices, CellSize);
+        var solid = HeightField.CreateFromMesh(new(positions, indices), CellSize);
 
-        var prisms = PrismDecomposer.Decompose(solid, Tolerance);
+        var prisms = ConvexPrismDecomposer.Decompose(
+            new(positions, indices),
+            CellSize,
+            Tolerance);
 
         // Brute force over every cell center and every solid cell.
-        List<(double X, double Y, double Height)> solidCenters = [];
-        List<(double X, double Y, double Height)> prismCenters = [];
-        for (var rowIndex = 0; rowIndex < solid.RowCount; rowIndex++)
-            for (var columnIndex = 0; columnIndex < solid.ColumnCount; columnIndex++)
-                for (var layerIndex = 0; layerIndex < solid.LayerCount; layerIndex++)
+        var grid = solid.Grid;
+        List<(double X, double Y, double Z)> solidCenters = [];
+        List<(double X, double Y, double Z)> prismCenters = [];
+        for (var cellY = 0; cellY < grid.CellCountY; cellY++)
+            for (var cellX = 0; cellX < grid.CellCountX; cellX++)
+                for (var cellZ = 0; cellZ < grid.CellCountZ; cellZ++)
                 {
-                    (double X, double Y, double Height) center = (
-                        solid.Origin.X + (columnIndex + 0.5) * CellSize,
-                        solid.Origin.Y + (rowIndex + 0.5) * CellSize,
-                        solid.BottomHeight + (layerIndex + 0.5) * CellSize);
+                    var (x, y) = grid.GetColumnCenter(cellX, cellY);
+                    (double X, double Y, double Z) center
+                        = (x, y, grid.GetCellMinZ(cellZ) + CellSize / 2);
                     var isInPrism = prisms.Any(prism => Contains(prism, center));
-                    var isSolid = SpanFieldTests.IsSolid(
-                        solid,
-                        columnIndex,
-                        rowIndex,
-                        layerIndex);
+                    var isSolid
+                        = HeightFieldTests.IsSolid(solid, cellX, cellY, cellZ);
                     if (isSolid)
                     {
                         Assert.True(isInPrism, $"Cell {center} is not covered.");
@@ -66,21 +70,21 @@ public sealed class PrismDecomposerTests
                     else if (isInPrism)
                         prismCenters.Add(center);
                 }
-        foreach (var (x, y, height) in prismCenters)
+        foreach (var (x, y, z) in prismCenters)
             Assert.Contains(
                 solidCenters,
                 solidCenter => Math.Sqrt(
                     (solidCenter.X - x) * (solidCenter.X - x)
                     + (solidCenter.Y - y) * (solidCenter.Y - y)
-                    + (solidCenter.Height - height) * (solidCenter.Height - height))
+                    + (solidCenter.Z - z) * (solidCenter.Z - z))
                     <= Tolerance + PointTolerance);
     }
 
     private static bool Contains(
-        ConvexPrism prism,
-        (double X, double Y, double Height) point)
+        ConvexPrism3d prism,
+        (double X, double Y, double Z) point)
     {
-        if (point.Height < prism.BottomHeight || point.Height > prism.TopHeight)
+        if (point.Z < prism.MinZ || point.Z > prism.MaxZ)
             return false;
 
         var vertices = prism.Footprint.Vertices;

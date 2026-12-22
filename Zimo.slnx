@@ -7,6 +7,8 @@
     <Project Path="src/Zimo.Visualization/Zimo.Visualization.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Zimo.Assets.Tests/Zimo.Assets.Tests.csproj" />
     <Project Path="tests/Zimo.Core.Tests/Zimo.Core.Tests.csproj" />
+    <Project Path="tests/Zimo.Planning.Tests/Zimo.Planning.Tests.csproj" />
   </Folder>
 </Solution>

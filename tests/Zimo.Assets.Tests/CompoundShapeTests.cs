@@ -4,7 +4,7 @@ using Zimo.Core.Numerics;
 
 namespace Zimo.Assets.Tests;
 
-public sealed class ColliderTreeTests
+public sealed class CompoundShapeTests
 {
     private const int PrismCount = 40;
     private const int PoseCount = 300;
@@ -18,36 +18,36 @@ public sealed class ColliderTreeTests
     public void FindIntersections_MatchesBruteForce()
     {
         var random = new Random(Seed);
-        var tree = new ColliderTree(CreatePrisms(random));
-        var other = new ColliderTree(CreatePrisms(random));
+        var shape = new CompoundShape(CreatePrisms(random));
+        var other = new CompoundShape(CreatePrisms(random));
 
         for (var poseIndex = 0; poseIndex < PoseCount; poseIndex++)
         {
             var pose = CreatePose(random);
             var otherPose = CreatePose(random);
-            var hits = new bool[PrismCount];
-            var otherHits = new bool[PrismCount];
+            HashSet<int> hits = [];
+            HashSet<int> otherHits = [];
 
-            tree.FindIntersections(pose, other, otherPose, hits, otherHits);
+            shape.FindIntersections(pose, other, otherPose, hits, otherHits);
 
-            var expectedHits = new bool[PrismCount];
-            var expectedOtherHits = new bool[PrismCount];
+            HashSet<int> expectedHits = [];
+            HashSet<int> expectedOtherHits = [];
             for (var prismIndex = 0; prismIndex < PrismCount; prismIndex++)
                 for (
                     var otherPrismIndex = 0;
                     otherPrismIndex < PrismCount;
                     otherPrismIndex++)
                     if (Intersects(
-                        tree.Prisms[prismIndex],
+                        shape.Prisms[prismIndex],
                         pose,
                         other.Prisms[otherPrismIndex],
                         otherPose))
                     {
-                        expectedHits[prismIndex] = true;
-                        expectedOtherHits[otherPrismIndex] = true;
+                        expectedHits.Add(prismIndex);
+                        expectedOtherHits.Add(otherPrismIndex);
                     }
-            Assert.Equal(expectedHits, hits);
-            Assert.Equal(expectedOtherHits, otherHits);
+            Assert.Equal(expectedHits.Order(), hits.Order());
+            Assert.Equal(expectedOtherHits.Order(), otherHits.Order());
         }
     }
 
@@ -55,45 +55,44 @@ public sealed class ColliderTreeTests
     public void FindIntersections_IsSymmetric()
     {
         var random = new Random(Seed);
-        var tree = new ColliderTree(CreatePrisms(random));
-        var other = new ColliderTree(CreatePrisms(random));
+        var shape = new CompoundShape(CreatePrisms(random));
+        var other = new CompoundShape(CreatePrisms(random));
 
         for (var poseIndex = 0; poseIndex < PoseCount; poseIndex++)
         {
             var pose = CreatePose(random);
             var otherPose = CreatePose(random);
-            var hits = new bool[PrismCount];
-            var otherHits = new bool[PrismCount];
-            var swappedHits = new bool[PrismCount];
-            var swappedOtherHits = new bool[PrismCount];
+            HashSet<int> hits = [];
+            HashSet<int> otherHits = [];
+            HashSet<int> swappedHits = [];
+            HashSet<int> swappedOtherHits = [];
 
-            tree.FindIntersections(pose, other, otherPose, hits, otherHits);
+            shape.FindIntersections(pose, other, otherPose, hits, otherHits);
             other.FindIntersections(
                 otherPose,
-                tree,
+                shape,
                 pose,
                 swappedOtherHits,
                 swappedHits);
 
-            Assert.Equal(hits, swappedHits);
-            Assert.Equal(otherHits, swappedOtherHits);
+            Assert.Equal(hits.Order(), swappedHits.Order());
+            Assert.Equal(otherHits.Order(), swappedOtherHits.Order());
         }
     }
 
     [Fact]
     public void BoundingCircle_IsTheMinimumEnclosingCircle()
     {
-        var tree = new ColliderTree(CreatePrisms(new Random(Seed)));
+        var shape = new CompoundShape(CreatePrisms(new Random(Seed)));
         Point2d[] vertices
-            = [.. tree.Prisms.SelectMany(prism => prism.Footprint.Vertices)];
+            = [.. shape.Prisms.SelectMany(prism => prism.Footprint.Vertices)];
 
         var expected = Circle2d.CreateMinEnclosing(vertices);
 
-        Assert.Equal(expected.Radius, tree.BoundingCircle.Radius, 1e-6);
-        Assert.Equal(tree.GetNodes()[0].Circle, tree.BoundingCircle);
+        Assert.Equal(expected.Radius, shape.BoundingCircle.Radius, 1e-6);
     }
 
-    private static ImmutableArray<ConvexPrism> CreatePrisms(Random random)
+    private static ImmutableArray<ConvexPrism3d> CreatePrisms(Random random)
         => [.. Enumerable.Range(0, PrismCount).Select(_ =>
         {
             var x = SceneSize * random.NextDouble();
@@ -104,11 +103,11 @@ public sealed class ColliderTreeTests
                 new Point2d(
                     x + FootprintSize * random.NextDouble(),
                     y + FootprintSize * random.NextDouble()))];
-            var bottomHeight = 2 * random.NextDouble();
-            return new ConvexPrism(
-                ConvexPolygon2d.CreateEnclosing(points),
-                bottomHeight,
-                bottomHeight + random.NextDouble());
+            var minZ = 2 * random.NextDouble();
+            return new ConvexPrism3d(
+                new(ConvexPolygon2d.ComputeEnclosingVertices(points)),
+                minZ,
+                minZ + random.NextDouble());
         })];
 
     private static Pose2d CreatePose(Random random)
@@ -120,13 +119,12 @@ public sealed class ColliderTreeTests
     // Placed footprints intersect when a vertex of either lies in the other or
     // two edges cross, a test apart from separating axes.
     private static bool Intersects(
-        ConvexPrism prism,
+        ConvexPrism3d prism,
         Pose2d pose,
-        ConvexPrism other,
+        ConvexPrism3d other,
         Pose2d otherPose)
     {
-        if (prism.TopHeight < other.BottomHeight
-            || other.TopHeight < prism.BottomHeight)
+        if (prism.MaxZ < other.MinZ || other.MaxZ < prism.MinZ)
             return false;
 
         Point2d[] vertices

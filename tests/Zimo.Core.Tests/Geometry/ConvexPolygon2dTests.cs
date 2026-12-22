@@ -1,7 +1,7 @@
 using Zimo.Core.Geometry;
 using Zimo.Core.Numerics;
 
-namespace Zimo.Core.Tests;
+namespace Zimo.Core.Tests.Geometry;
 
 public sealed class ConvexPolygon2dTests
 {
@@ -13,7 +13,7 @@ public sealed class ConvexPolygon2dTests
     private const double EdgeTolerance = 1e-9;
 
     [Fact]
-    public void CreateEnclosing_RandomClouds_LimitsVerticesAndContainsEveryPoint()
+    public void ComputeEnclosingVertices_RandomClouds_LimitsCountAndContainsPoints()
     {
         var random = new Random(Seed);
         for (var cloudIndex = 0; cloudIndex < CloudCount; cloudIndex++)
@@ -21,7 +21,8 @@ public sealed class ConvexPolygon2dTests
             Point2d[] points = [.. Enumerable.Range(0, PointCount)
                 .Select(_ => new Point2d(random.NextDouble(), random.NextDouble()))];
 
-            var polygon = ConvexPolygon2d.CreateEnclosing(points);
+            var polygon = new ConvexPolygon2d(
+                ConvexPolygon2d.ComputeEnclosingVertices(points));
 
             Assert.InRange(
                 polygon.Vertices.Length,
@@ -32,7 +33,7 @@ public sealed class ConvexPolygon2dTests
     }
 
     [Fact]
-    public void CreateEnclosing_NearlyStraightRun_IsStrictlyConvex()
+    public void ComputeEnclosingVertices_NearlyStraightRun_IsStrictlyConvex()
     {
         // From a merge whose enclosing polygon kept three vertices on one line.
         Point2d[] points =
@@ -51,13 +52,14 @@ public sealed class ConvexPolygon2dTests
             new(191, 316)
         ];
 
-        var polygon = ConvexPolygon2d.CreateEnclosing(points);
+        var polygon = new ConvexPolygon2d(
+            ConvexPolygon2d.ComputeEnclosingVertices(points));
 
         Assert.All(points, point => Assert.True(Contains(polygon, point)));
     }
 
     [Fact]
-    public void CreateEnclosing_NearlyVerticalRun_KeepsTheFarEnd()
+    public void ComputeEnclosingVertices_NearlyVerticalRun_KeepsTheFarEnd()
     {
         // From a merge whose sorted points put the far end of a near-vertical
         // run between its two other points, so a tolerance there dropped it.
@@ -79,7 +81,8 @@ public sealed class ConvexPolygon2dTests
             new(8.333333333333334, 47.666666666666664)
         ];
 
-        var polygon = ConvexPolygon2d.CreateEnclosing(points);
+        var polygon = new ConvexPolygon2d(
+            ConvexPolygon2d.ComputeEnclosingVertices(points));
 
         Assert.All(points, point => Assert.True(Contains(polygon, point)));
     }

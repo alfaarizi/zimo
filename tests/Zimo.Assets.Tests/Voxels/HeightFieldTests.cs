@@ -1,6 +1,8 @@
-namespace Zimo.Assets.Tests;
+using Zimo.Assets.Voxels;
 
-public sealed class SpanFieldTests
+namespace Zimo.Assets.Tests.Voxels;
+
+public sealed class HeightFieldTests
 {
     private const double CellSize = 0.1;
 
@@ -9,17 +11,17 @@ public sealed class SpanFieldTests
     private const double SurfaceReach = 0.87;
 
     [Fact]
-    public void Rasterize_Box_FillsTheInsideOnly()
+    public void CreateFromMesh_Box_FillsTheInsideOnly()
     {
         var (positions, indices) = Meshes.CreateBox((0, 0, 0), (1, 1, 1));
 
-        var field = SpanField.Rasterize(positions, indices, CellSize);
+        var field = HeightField.CreateFromMesh(new(positions, indices), CellSize);
 
         AssertSolidMatches(field, 0, 1);
     }
 
     [Fact]
-    public void Rasterize_BoxWithoutOneSide_FillsTheInside()
+    public void CreateFromMesh_BoxWithoutOneSide_FillsTheInside()
     {
         // The open side lets every gap reach the outside, so the winding fills.
         var (positions, indices) = Meshes.CreateBox(
@@ -27,20 +29,20 @@ public sealed class SpanFieldTests
             (1, 1, 1),
             missingFaceIndices: [1]);
 
-        var field = SpanField.Rasterize(positions, indices, CellSize);
+        var field = HeightField.CreateFromMesh(new(positions, indices), CellSize);
 
         AssertSolidMatches(field, 0, 1);
     }
 
     [Fact]
-    public void Rasterize_InwardShellInsideABox_FillsTheEnclosedCavity()
+    public void CreateFromMesh_InwardShellInsideABox_FillsTheEnclosedCavity()
     {
         // The winding is zero in the cavity, which no gap path leaves.
         var (positions, indices) = Meshes.Join(
             Meshes.CreateBox((0, 0, 0), (1, 1, 1)),
             Meshes.CreateBox((0.3, 0.3, 0.3), (0.7, 0.7, 0.7), isInward: true));
 
-        var field = SpanField.Rasterize(positions, indices, CellSize);
+        var field = HeightField.CreateFromMesh(new(positions, indices), CellSize);
 
         AssertSolidMatches(field, 0, 1);
     }
@@ -57,7 +59,7 @@ public sealed class SpanFieldTests
         var (positions, indices) = Meshes.CreateBox(
             (0.02, 0.02, 0.02),
             (0.06, 0.06, 0.06));
-        var field = SpanField.Rasterize(positions, indices, CellSize);
+        var field = HeightField.CreateFromMesh(new(positions, indices), CellSize);
 
         var dilated = field.Dilate(radius);
 
@@ -65,39 +67,28 @@ public sealed class SpanFieldTests
         Assert.Equal(expectedCellCount, CountCells(dilated));
     }
 
-    internal static bool IsSolid(
-        SpanField field,
-        int columnIndex,
-        int rowIndex,
-        int layerIndex)
+    internal static bool IsSolid(HeightField field, int cellX, int cellY, int cellZ)
     {
-        var spans = field.GetSpanRange(field.GetCellIndex(columnIndex, rowIndex));
-        for (
-            var spanIndex = spans.Start.Value;
-            spanIndex < spans.End.Value;
-            spanIndex++)
-            if (field.BottomLayerIndices[spanIndex] <= layerIndex
-                && layerIndex < field.TopLayerIndices[spanIndex])
+        foreach (var span in field.GetSpans(field.Grid.GetColumnIndex(cellX, cellY)))
+            if (span.Contains(new(cellZ, cellZ + 1)))
                 return true;
         return false;
     }
 
     // Cells whose centers are inside the cube from min to max are solid, and
     // those farther from it than the surface reaches are empty.
-    private static void AssertSolidMatches(SpanField field, double min, double max)
+    private static void AssertSolidMatches(HeightField field, double min, double max)
     {
-        var reach = SurfaceReach * field.CellSize;
-        for (var rowIndex = 0; rowIndex < field.RowCount; rowIndex++)
-            for (var columnIndex = 0; columnIndex < field.ColumnCount; columnIndex++)
-                for (var layerIndex = 0; layerIndex < field.LayerCount; layerIndex++)
+        var grid = field.Grid;
+        var reach = SurfaceReach * grid.CellSize;
+        for (var cellY = 0; cellY < grid.CellCountY; cellY++)
+            for (var cellX = 0; cellX < grid.CellCountX; cellX++)
+                for (var cellZ = 0; cellZ < grid.CellCountZ; cellZ++)
                 {
-                    double[] center =
-                    [
-                        field.Origin.X + (columnIndex + 0.5) * field.CellSize,
-                        field.Origin.Y + (rowIndex + 0.5) * field.CellSize,
-                        -(field.BottomHeight + (layerIndex + 0.5) * field.CellSize)
-                    ];
-                    var isSolid = IsSolid(field, columnIndex, rowIndex, layerIndex);
+                    var (x, y) = grid.GetColumnCenter(cellX, cellY);
+                    double[] center
+                        = [x, y, grid.GetCellMinZ(cellZ) + grid.CellSize / 2];
+                    var isSolid = IsSolid(field, cellX, cellY, cellZ);
                     var isInside = center.All(value => value > min && value < max);
                     var distance = Math.Sqrt(center.Sum(value => Math.Pow(
                         Math.Max(Math.Max(min - value, value - max), 0),
@@ -110,15 +101,15 @@ public sealed class SpanFieldTests
                 }
     }
 
-    private static int CountCells(SpanField field)
+    private static int CountCells(HeightField field)
     {
         var cellCount = 0;
         for (
-            var spanIndex = 0;
-            spanIndex < field.BottomLayerIndices.Length;
-            spanIndex++)
-            cellCount += field.TopLayerIndices[spanIndex]
-                - field.BottomLayerIndices[spanIndex];
+            var columnIndex = 0;
+            columnIndex < field.Grid.ColumnCount;
+            columnIndex++)
+            foreach (var span in field.GetSpans(columnIndex))
+                cellCount += span.CellZEnd - span.CellZStart;
         return cellCount;
     }
 }
