@@ -15,8 +15,8 @@ public static partial class ColliderWorker
 {
     // Cell size and tolerance in meters, so every prism point lies within about
     // the tolerance plus 2 cells of the solid, half CollisionBench's buffer.
-    private static readonly ConvexPrismDecomposer Decomposer
-        = new(cellSize: 0.05, tolerance: 0.05);
+    private const double CellSize = 0.05;
+    private const double Tolerance = 0.05;
 
     /// <summary>
     /// Decomposes a mesh into convex prisms, serialized by
@@ -29,7 +29,10 @@ public static partial class ColliderWorker
     [JSExport]
     public static double[] DecomposeMesh(double[] positions, int[] indices)
         => ConvexPrismSerializer.Serialize(
-            Decomposer.Decompose(new(positions, indices)));
+            ConvexPrismDecomposer.Decompose(
+                new(positions, indices),
+                CellSize,
+                Tolerance));
 
     /// <summary>
     /// Detects a mesh's landing gear, serialized by

@@ -183,7 +183,7 @@ internal sealed class HeightField
                         new(
                             grid.GetCellZ(columnMinZ),
                             grid.GetCellZ(columnMaxZ) + 1));
-                    AddCenterLineCrossing(
+                    AddCenterlineCrossing(
                         columnIndex,
                         triangle,
                         grid.GetColumnCenter(cellX, cellY));
@@ -316,7 +316,7 @@ internal sealed class HeightField
         // Records the height and orientation of a vertical centerline crossing.
         // Resolves shared-edge ties using an infinitesimal (e, e^2) offset. Based on
         // Edelsbrunner and Mucke's Simulation of Simplicity.
-        void AddCenterLineCrossing(
+        void AddCenterlineCrossing(
             int columnIndex,
             in Triangle3d triangle,
             Point2d columnCenter)

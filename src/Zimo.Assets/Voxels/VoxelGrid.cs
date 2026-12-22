@@ -144,10 +144,13 @@ internal readonly record struct VoxelGrid(
         var centerY = cellY + 0.5;
         var minX = double.MaxValue;
         var maxX = double.MinValue;
-        for (var vertexIndex = 0; vertexIndex < footprint.Length; vertexIndex++)
+        for (
+            int vertexIndex = 0, previousVertexIndex = footprint.Length - 1;
+            vertexIndex < footprint.Length;
+            previousVertexIndex = vertexIndex++)
         {
-            var edgeStart = footprint[vertexIndex];
-            var edgeEnd = footprint[(vertexIndex + 1) % footprint.Length];
+            var edgeStart = footprint[previousVertexIndex];
+            var edgeEnd = footprint[vertexIndex];
             if (Math.Min(edgeStart.Y, edgeEnd.Y) > centerY + EdgeTolerance
                 || Math.Max(edgeStart.Y, edgeEnd.Y) < centerY - EdgeTolerance)
                 continue;
