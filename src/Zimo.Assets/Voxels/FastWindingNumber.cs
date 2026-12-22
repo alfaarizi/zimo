@@ -63,7 +63,7 @@ internal sealed class FastWindingNumber
         }
         _clusters = [.. clusters];
 
-        // Packs offset cube indices into 21 bits each, 
+        // Packs offset cube indices into 21 bits each,
         // grouping triangles by cube when sorted.
         static long ComputeCubeKey(Point3d point)
         {

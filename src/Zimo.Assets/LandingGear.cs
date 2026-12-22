@@ -34,7 +34,7 @@ public readonly record struct LandingGear(
     // within the leg spacing, and no patch spans two legs.
     private const double ContactCellSize = MinLegSpacing / 3;
 
-    // Maximum floor slope, approximately tan(1 degree). 
+    // Maximum floor slope, approximately tan(1 degree).
     // Hangar floors slope toward drains (USACE ETL 1110-3-485).
     private const double MaxFloorSlope = 0.0175;
 
@@ -218,7 +218,7 @@ public readonly record struct LandingGear(
             return legCenters;
         }
 
-        // Selects the towed leg with the best main gear symmetry, 
+        // Selects the towed leg with the best main gear symmetry,
         // rejecting ambiguous candidates.
         static bool TryFindTowedLeg(
             List<Point2d> legCenters,

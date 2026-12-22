@@ -121,7 +121,7 @@ internal readonly record struct VoxelGrid(
     }
 
     // Returns the row range whose centerlines intersect the index-space footprint.
-    internal (int Start, int End) GetCellYRangeInside(
+    public (int Start, int End) GetCellYRangeInside(
         ReadOnlySpan<Point2d> footprint)
     {
         var minY = double.MaxValue;
@@ -137,7 +137,7 @@ internal readonly record struct VoxelGrid(
     }
 
     // Returns the column range whose centers lie inside the index-space footprint.
-    internal (int Start, int End) GetCellXRangeInside(
+    public (int Start, int End) GetCellXRangeInside(
         ReadOnlySpan<Point2d> footprint,
         int cellY)
     {

@@ -18,48 +18,33 @@ using ColumnSpan = (Point2i Column, HeightFieldSpan Span);
 /// <see cref="ConvexPolygon2d.MaxVertexCount"/> vertices. Based on V-HACD's
 /// splitting and HACD's and CoACD's merging.
 /// </remarks>
-public sealed class ConvexPrismDecomposer
+public static class ConvexPrismDecomposer
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="ConvexPrismDecomposer"/> class.
+    /// Decomposes a triangle mesh into convex prisms in the scene frame.
     /// </summary>
+    /// <param name="mesh">The mesh, in the scene frame.</param>
     /// <param name="cellSize">The voxel edge length, in meters.</param>
     /// <param name="tolerance">
     /// Maximum distance, in meters, from a covered cell center to the nearest
     /// solid cell center.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="cellSize"/> is not positive, or
-    /// <paramref name="tolerance"/> is negative.
+    /// <paramref name="mesh"/> has no vertices, <paramref name="cellSize"/> is
+    /// not positive, or <paramref name="tolerance"/> is negative.
     /// </exception>
-    public ConvexPrismDecomposer(double cellSize, double tolerance)
+    public static ImmutableArray<ConvexPrism3d> Decompose(
+        TriangleMesh mesh,
+        double cellSize,
+        double tolerance)
     {
+        ArgumentOutOfRangeException.ThrowIfZero(
+            mesh.Vertices.Length,
+            nameof(mesh));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cellSize);
         ArgumentOutOfRangeException.ThrowIfNegative(tolerance);
-        CellSize = cellSize;
-        Tolerance = tolerance;
-    }
-
-    /// <summary>Gets the voxel edge length, in meters.</summary>
-    public double CellSize { get; }
-
-    /// <summary>
-    /// Gets the maximum distance, in meters, from a covered cell center to the
-    /// nearest solid cell center.
-    /// </summary>
-    public double Tolerance { get; }
-
-    /// <summary>
-    /// Decomposes a triangle mesh into convex prisms in the scene frame.
-    /// </summary>
-    /// <param name="mesh">The mesh, in the scene frame.</param>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="mesh"/> has no vertices.
-    /// </exception>
-    public ImmutableArray<ConvexPrism3d> Decompose(TriangleMesh mesh)
-    {
-        var solid = HeightField.CreateFromMesh(mesh, CellSize);
-        var region = solid.Dilate(Tolerance / CellSize);
+        var solid = HeightField.CreateFromMesh(mesh, cellSize);
+        var region = solid.Dilate(tolerance / cellSize);
         return Merge(solid, region, Split(solid));
 
         // Recursively splits boxes until each convex prism covers only solid
@@ -69,9 +54,9 @@ public sealed class ConvexPrismDecomposer
             var grid = solid.Grid;
             var bins = new SplitBins(grid);
 
-            // Stores clipped spans for pending boxes in contiguous ranges. 
+            // Stores clipped spans for pending boxes in contiguous ranges.
             // The top box owns the last range.
-            var pendingSpans = new ColumnSpan[solid.Spans.Length];
+            var pendingSpans = new ColumnSpan[solid.SpanCount];
             var pendingSpanCount = 0;
             for (var columnIndex = 0; columnIndex < grid.ColumnCount; columnIndex++)
                 foreach (var span in solid.GetSpans(columnIndex))
@@ -173,7 +158,7 @@ public sealed class ConvexPrismDecomposer
             HashSet<int> replacedPrismIndices = [];
             while (mergeQueue.TryDequeue(out var candidateMergeIndex, out _))
             {
-                // Defers coverage checks until dequeue 
+                // Defers coverage checks until dequeue
                 // because most queued merges become stale.
                 var (firstPrismIndex, secondPrismIndex, mergedPrism)
                     = candidateMerges[candidateMergeIndex];
@@ -228,7 +213,7 @@ public sealed class ConvexPrismDecomposer
                     (firstPrismIndex, secondPrismIndex, mergedPrism));
             }
 
-            // Registers face-adjacent boxes using sweep and prune: sweep along 
+            // Registers face-adjacent boxes using sweep and prune: sweep along
             // one face axis and test overlap along the other.
             static void AddFaceNeighbors(
                 List<(VoxelBounds Bounds, VoxelPrism Prism)> splitLeaves,
