@@ -60,6 +60,19 @@ public readonly record struct Pose2d
             CosTheta * direction.X - SinTheta * direction.Y,
             SinTheta * direction.X + CosTheta * direction.Y);
 
+    /// <summary>Transforms a pose from local to world coordinates.</summary>
+    /// <remarks>Based on Box2D's b2MulTransforms.</remarks>
+    public Pose2d TransformPose(Pose2d pose)
+    {
+        var (x, y) = TransformPoint(new(pose.X, pose.Y));
+        return new(
+            x,
+            y,
+            Theta + pose.Theta,
+            SinTheta * pose.CosTheta + CosTheta * pose.SinTheta,
+            CosTheta * pose.CosTheta - SinTheta * pose.SinTheta);
+    }
+
     /// <summary>Transforms a point from world to local coordinates.</summary>
     /// <remarks>Based on Unity's Transform.InverseTransformPoint.</remarks>
     public Point2d InverseTransformPoint(Point2d point)

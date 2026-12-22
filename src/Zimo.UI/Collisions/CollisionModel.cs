@@ -53,8 +53,9 @@ public sealed class CollisionModel
     public Dictionary<string, int[]> FindCollisions(Scene scene)
     {
         Dictionary<string, PlacedCollider> colliders = new(StringComparer.Ordinal);
-        foreach (var (id, box, style, _) in scene.Boxes)
+        foreach (var primitive in scene.Boxes)
         {
+            var (id, box, style) = (primitive.Id, primitive.Box, primitive.Style);
             // A model on a flat box is not drawn.
             if (style is not { Model: { } url, Display: ModelDisplayMode.Prisms }
                 || box.HalfLength == 0

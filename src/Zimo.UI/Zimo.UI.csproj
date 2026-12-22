@@ -37,9 +37,20 @@
     <BlazorWebAssemblyLazyLoad Include="Microsoft.FluentUI.AspNetCore.Components.Icons.Light.wasm" />
   </ItemGroup>
 
+  <!-- The vehicle library, read without a request. -->
+  <ItemGroup>
+    <EmbeddedResource
+      Include="Towing\kinematics-playground.json"
+      LogicalName="kinematics-playground.json" />
+    <EmbeddedResource
+      Include="Towing\tug-models.json"
+      LogicalName="tug-models.json" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Zimo.Assets\Zimo.Assets.csproj" />
     <ProjectReference Include="..\Zimo.Core\Zimo.Core.csproj" />
+    <ProjectReference Include="..\Zimo.Planning\Zimo.Planning.csproj" />
     <ProjectReference Include="..\Zimo.Visualization\Zimo.Visualization.csproj" />
   </ItemGroup>
 

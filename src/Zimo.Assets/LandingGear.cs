@@ -49,6 +49,22 @@ public readonly record struct LandingGear(
         => Point2d.Distance(MainGearCenter, TowedGearCenter);
 
     /// <summary>
+    /// Gets the landing gear pose in the model frame, centered at the main
+    /// gear and heading toward the towed gear.
+    /// </summary>
+    public Pose2d Pose
+    {
+        get
+        {
+            var heading = TowedGearCenter - MainGearCenter;
+            return new(
+                MainGearCenter.X,
+                MainGearCenter.Y,
+                Math.Atan2(heading.Y, heading.X));
+        }
+    }
+
+    /// <summary>
     /// Detects landing gear contacts from an aircraft mesh at any heading.
     /// </summary>
     /// <param name="vertices">The mesh's vertices in the model frame.</param>

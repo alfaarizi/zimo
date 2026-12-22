@@ -86,14 +86,16 @@ internal sealed class EditableProperty
 
     /// <summary>
     /// <paramref name="value"/> changed as <paramref name="before"/> changed
-    /// into <paramref name="after"/>, doubles and ints by as much, poses
+    /// into <paramref name="after"/>, set doubles and ints by as much, poses
     /// rigidly, records property by property, and anything else into
     /// <paramref name="after"/>.
     /// </summary>
     public object Shift(object value, object before, object after)
         => Equals(before, after) ? value : after switch
         {
-            double afterDouble => (double)value + (afterDouble - (double)before),
+            double afterDouble
+                when value is double valueDouble && before is double beforeDouble
+                => valueDouble + (afterDouble - beforeDouble),
             int afterInt => (int)value + (afterInt - (int)before),
             Pose2d afterPose => ((Pose2d)value).MoveWith((Pose2d)before, afterPose),
             _ when _constructor is null => after,

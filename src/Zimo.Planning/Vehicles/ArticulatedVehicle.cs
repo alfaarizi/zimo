@@ -75,6 +75,43 @@ public sealed record ArticulatedVehicle
     }
 
     /// <summary>
+    /// Creates a vehicle state from an aircraft pose and hitch angles.
+    /// </summary>
+    /// <param name="aircraftPose">
+    /// The pose at the main gear center, heading toward the towed gear.
+    /// </param>
+    /// <param name="towingAngle">The towing angle, in radians.</param>
+    /// <param name="towbarAngle">
+    /// The towbar angle, in radians. Ignored for towbarless towing.
+    /// </param>
+    /// <remarks>Inverse of <see cref="GetAircraftPose"/>.</remarks>
+    public ArticulatedVehicleState CreateState(
+        Pose2d aircraftPose,
+        double towingAngle,
+        double towbarAngle = 0)
+    {
+        // Computes the tug hitch position from the aircraft's towed gear.
+        var hitch = aircraftPose.TransformPoint(new(_aircraftWheelbase, 0));
+        var heading = aircraftPose.Theta + towingAngle;
+        if (TowbarLength is { } towbarLength)
+        {
+            var (sin, cos) = Math.SinCos(heading);
+            hitch += towbarLength * new Point2d(cos, sin);
+            heading += towbarAngle;
+        }
+
+        var tugPose = new Pose2d(0, 0, heading);
+        return new(
+            tugPose with
+            {
+                X = hitch.X + Tug.HitchOffset * tugPose.CosTheta,
+                Y = hitch.Y + Tug.HitchOffset * tugPose.SinTheta
+            },
+            towingAngle,
+            TowbarLength is null ? 0 : towbarAngle);
+    }
+
+    /// <summary>
     /// Propagates the vehicle state at constant tug speed with a quadratically
     /// interpolated yaw rate.
     /// </summary>
@@ -109,7 +146,7 @@ public sealed record ArticulatedVehicle
         var (middleSin, middleCos) = Math.SinCos(middleTheta);
         var endPose = new Pose2d(0, 0, endTheta);
         var sixthStep = step / 6;
-        var travel = speed * sixthStep;
+        var sixthTravel = speed * sixthStep;
 
         var halfStep = step / 2;
         var k1 = ComputeAngleRates(state, speed, startYawRate);
@@ -129,10 +166,10 @@ public sealed record ArticulatedVehicle
         {
             TugPose = endPose with
             {
-                X = tugPose.X
-                    + travel * (tugPose.CosTheta + 4 * middleCos + endPose.CosTheta),
-                Y = tugPose.Y
-                    + travel * (tugPose.SinTheta + 4 * middleSin + endPose.SinTheta)
+                X = tugPose.X + sixthTravel
+                    * (tugPose.CosTheta + 4 * middleCos + endPose.CosTheta),
+                Y = tugPose.Y + sixthTravel
+                    * (tugPose.SinTheta + 4 * middleSin + endPose.SinTheta)
             }
         };
 

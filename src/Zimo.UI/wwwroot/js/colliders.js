@@ -26,9 +26,13 @@ const LENGTH_DIGITS = 2;
 // Radius of the wedge of towing angles about the towed gear, a fraction of
 // the wheelbase, so it scales with the aircraft.
 const TOWING_WEDGE_FRACTION = 0.3;
+// The towing angle's label, past the wedge's arc, apart from its label, to
+// the tenth of a degree.
+const TOWING_LABEL_REACH = 1.2;
+const ANGLE_DIGITS = 1;
 
-// Colliding prisms turn the scene's hit red, edges and faces. Based on MoveIt,
-// which draws colliding links red.
+// Colliding prisms turn the scene's hit red, edges and faces, as do hitch
+// angles past their limits. Based on MoveIt, which draws colliding links red.
 const COLLIDING_COLOR = 0xc45348;
 const COLLIDING_FILL_OPACITY = 0.3;
 
@@ -283,8 +287,12 @@ export function createColliderPart(shapes, display) {
     part.add(new THREE.LineSegments(getGeometry(), edge));
     if (display === 'LandingGear') {
         part.userData.landingGear = shapes.landingGear;
-        // Then the group that setMaxTowingAngle draws in.
-        part.add(new THREE.Group(), ...createLandingGearLabels());
+        part.userData.materials.exceeded = new THREE.LineBasicMaterial({
+            ...EDGE_MATERIAL_OPTIONS.LandingGear,
+            color: COLLIDING_COLOR
+        });
+        // Then the groups that setMaxTowingAngle and setTowing draw in.
+        part.add(new THREE.Group(), new THREE.Group(), ...createLandingGearLabels());
     }
     return part;
 }
@@ -370,6 +378,63 @@ export function setMaxTowingAngle(part, maxTowingAngle) {
         `±${maxTowingAngle}°`, labelPoint.x, labelPoint.y, z));
 }
 
+/**
+ * Draws on a landing gear part's wedge the tug that it couples, as parsed
+ * from .NET's TowingShapes JSON: the towing angle as a needle along the tug
+ * or towbar, and the towbar to the tug, if any, each red past its limit.
+ * Rebuilt only when it changes.
+ */
+export function setTowing(part, towing = null) {
+    // Lines from the towed gear, red when the angle drawn is past its limit.
+    function addLines(end, isExceeded) {
+        const lines = new THREE.LineSegments(
+            createGeometry([towedGear.x, towedGear.y, z, end.x, end.y, z]),
+            isExceeded ? part.userData.materials.exceeded : edgeLines.material);
+        lines.renderOrder = edgeLines.renderOrder;
+        overlay.add(lines);
+    }
+
+    const { landingGear } = part.userData;
+    const towingKey = JSON.stringify(towing);
+    if (!landingGear || part.userData.towingKey === towingKey)
+        return;
+
+    part.userData.towingKey = towingKey;
+    const [edgeLines, , overlay] = part.children;
+    disposeOverlay(overlay);
+    // Removing its label removes the label's element.
+    overlay.clear();
+    if (!towing)
+        return;
+
+    const {
+        mainGearCenter: mainGear,
+        towedGearCenter: towedGear,
+        wheelbase,
+        floorZ: z
+    } = landingGear;
+    const { towingAngle, isTowingAngleExceeded, hitch, isTowbarAngleExceeded }
+        = towing;
+    const radius = TOWING_WEDGE_FRACTION * wheelbase;
+    const angle = Math.atan2(towedGear.y - mainGear.y, towedGear.x - mainGear.x)
+        + THREE.MathUtils.degToRad(towingAngle);
+    const direction = { x: Math.cos(angle), y: Math.sin(angle) };
+    addLines(
+        {
+            x: towedGear.x + radius * direction.x,
+            y: towedGear.y + radius * direction.y
+        },
+        isTowingAngleExceeded);
+    if (hitch)
+        addLines(hitch, isTowbarAngleExceeded);
+    const labelReach = TOWING_LABEL_REACH * radius;
+    overlay.add(createLabel(
+        `${Number(towingAngle.toFixed(ANGLE_DIGITS))}°`,
+        towedGear.x + labelReach * direction.x,
+        towedGear.y + labelReach * direction.y,
+        z));
+}
+
 function disposeOverlay(overlay) {
     overlay.traverse(({ geometry }) => geometry?.dispose());
 }
@@ -380,8 +445,7 @@ function disposeOverlay(overlay) {
  */
 export function disposeColliderPart(part) {
     part.traverse(({ element }) => element?.remove());
-    const [, overlay] = part.children;
-    if (overlay)
+    for (const overlay of part.children.slice(1))
         disposeOverlay(overlay);
     for (const material of Object.values(part.userData.materials))
         material.dispose();

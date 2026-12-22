@@ -1,15 +1,17 @@
 // Reference tugs, aircraft and articulated vehicles for testing Zimo's
-// kinematics.
+// kinematics. The app offers the articulated vehicles as tug presets.
 // Lengths in meters, angles in degrees. Each comment says whether a value is
 // published (quoted from a maker's document), derived (computed from published
-// values) or estimated (unsourced; measure or replace).
+// values), measured (from the tug's model in tug-models.json) or estimated
+// (unsourced; measure or replace).
 {
   "tugs": {
     // Front-steer towbarless tug, LEKTRO 88 class.
     "front-steer-towbarless": {
       "motionModel": "Ackermann",
-      // Estimated: the turntable cradle's position is not published.
-      "hitchOffset": 0.5,
+      // Measured: the cradle platform's center, behind the rear axle by the
+      // cradle; its position is not published.
+      "hitchOffset": 0.63,
       // Published: 92.2 in, LEKTRO AP8800SDA-EZ data sheet.
       "wheelbase": 2.342,
       // Derived: the cotangent of the effective angle is the mean of those of

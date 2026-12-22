@@ -4,6 +4,7 @@
 @using Zimo.UI.Editing
 @using Zimo.UI.Persistence
 @using Zimo.UI.Selection
+@using Zimo.UI.Towing
 @using Zimo.UI.Visibility
 @using Zimo.Visualization
 @using Zimo.Visualization.Primitives
@@ -25,6 +26,7 @@
               SelectionChanged="StateHasChanged"
               Visibility="@_visibility"
               History="@_history"
+              Towing="@_towing"
               SceneChanged="StateHasChanged" />
     <Toolbar Scene="@_scene"
              Selection="@_selection"
@@ -62,6 +64,7 @@
     private readonly SelectionModel _selection;
     private readonly SceneHistory _history;
     private readonly VisibilityModel _visibility = new();
+    private readonly TowingModel _towing = new();
     private readonly Timer _saveTimer;
     private Viewport _viewport = null!;
     private IJSInProcessObjectReference? _pageHiddenListener;
@@ -97,6 +100,7 @@
                 vehicle.Style with { Color = isColliding ? 0xc45348u : 0x269568u });
             scene.SetBox("vehicle/bounds", vehicle.Box.GetAabb());
         });
+        _scene.AddRule(_towing.PoseTugs);
         if (state is not null)
         {
             _selection.Select(

@@ -12,7 +12,8 @@ import {
     createLabel,
     disposeColliderPart,
     disposeColliderShapes,
-    setMaxTowingAngle
+    setMaxTowingAngle,
+    setTowing
 } from './colliders.js';
 import { createGizmo } from './gizmo.js';
 import {
@@ -190,6 +191,9 @@ function createViewport() {
     const collidersByUrl = new Map();
     // By the id of each object that draws prisms, those colliding, by index.
     let collidingIndicesById = {};
+    // By the id of each landing gear part that couples a tug, what its wedge
+    // draws of it.
+    let towingById = {};
     const drawOrder = [];
     const selectionOutlines = [];
     const pick = createPicker(camera, canvas);
@@ -413,6 +417,7 @@ function createViewport() {
                     colorColliderPart(
                         model, material.color, collidingIndicesById[name]);
                     setMaxTowingAngle(model, userData.maxTowingAngle);
+                    setTowing(model, towingById[name]);
                 }
 
                 const scaleX = 1 / (2 * box.halfLength);
@@ -586,6 +591,15 @@ function createViewport() {
         requestRender();
     }
 
+    function setTowingShapes(json) {
+        towingById = JSON.parse(json);
+        for (const { name, userData } of objectsById.values()) {
+            if (userData.model && userData.display === 'LandingGear')
+                setTowing(userData.model, towingById[name]);
+        }
+        requestRender();
+    }
+
     // At the active object, else amid the selection, while any is shown.
     function placeGizmo() {
         const { selectedIds, activeId } = selection;
@@ -741,6 +755,7 @@ function createViewport() {
             setSelection,
             setVisibility,
             setCollisions,
+            setTowingShapes,
             drawWhenLoaded,
             getViewCenter,
             dispose

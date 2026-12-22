@@ -129,7 +129,11 @@ public sealed class Scene
         Version++;
     }
 
-    private void ApplyRules()
+    /// <summary>
+    /// Applies the rules, as after a change, for rules that read more than the
+    /// scene.
+    /// </summary>
+    public void ApplyRules()
     {
         if (_isApplyingRules)
             return;

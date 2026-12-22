@@ -1,0 +1,31 @@
+// The models drawn for the kinematics playground's tugs, by tug, at urls that
+// name their content by its SHA-256 digest, as imported models are stored.
+// Import a model once to draw it; until then its box stands in.
+// Lengths in meters, measured from the models. Each center is the model's
+// footprint center in the tug's frame, the model's +X along the tug's.
+{
+  // LEKTRO_AP8800SDA-EZ.glb.
+  "front-steer-towbarless": {
+    "url": "ni:///sha-256;tQDpCGg1lyl1_WmpDxndagwvZtOy64FoA-CRTuaN7Ug",
+    // The rear axle, the one by the cradle, is 1.571 behind the center.
+    "center": { "x": 1.571, "y": 0 },
+    "length": 5.282,
+    "width": 2.032
+  },
+  // Mototok_TWIN_7500_NG.glb.
+  "differential-drive-towbarless": {
+    "url": "ni:///sha-256;dFrO74l9oc1Uxfjdh9KL51ClVkhkeoZtuVYMEGBl5XA",
+    // The drive axle is 0.895 behind the center.
+    "center": { "x": 0.895, "y": 0 },
+    "length": 2.596,
+    "width": 2.136
+  },
+  // Eagle_eTT-12.glb, facing the aircraft for pushback.
+  "front-steer-towbar": {
+    "url": "ni:///sha-256;T7lsrO77fl7tc1kPw_GO_v5unt_GSibZLvhqikHOjks",
+    // The rear axle, away from the aircraft, is 1.143 ahead of the center.
+    "center": { "x": -1.143, "y": 0 },
+    "length": 3.327,
+    "width": 1.829
+  }
+}

@@ -1,10 +1,13 @@
 using Zimo.Assets;
+using Zimo.Core.Numerics;
 using Zimo.Planning.Vehicles;
 
 namespace Zimo.Planning.Tests.Vehicles;
 
 public class ArticulatedVehicleTests
 {
+    private const double Degree = Math.PI / 180;
+
     [Theory]
     [InlineData("front-steer-towbarless-a320")]
     [InlineData("differential-drive-towbarless-a320")]
@@ -55,4 +58,278 @@ public class ArticulatedVehicleTests
             landingGear,
             maxTowingAngle));
     }
+
+    [Theory]
+    [InlineData("front-steer-towbarless-a320")]
+    [InlineData("differential-drive-towbarless-a320")]
+    [InlineData("front-steer-towbar-a320")]
+    public void CreateState_ThenGetAircraftPose_ReturnsTheAircraftPose(string id)
+    {
+        var vehicle = Playground.Load().CreateArticulatedVehicle(id);
+        var aircraftPose = new Pose2d(3, -4, 2.5);
+
+        var state = vehicle.CreateState(aircraftPose, 60 * Degree, -40 * Degree);
+        var pose = vehicle.GetAircraftPose(state);
+
+        Assert.Equal(aircraftPose.X, pose.X, 1e-12);
+        Assert.Equal(aircraftPose.Y, pose.Y, 1e-12);
+        Assert.Equal(aircraftPose.Theta, pose.Theta, 1e-12);
+        Assert.Equal(60 * Degree, state.TowingAngle);
+        Assert.Equal(
+            vehicle.TowbarLength is null ? 0 : -40 * Degree,
+            state.TowbarAngle);
+    }
+
+    [Fact]
+    public void Propagate_TowingAngleThroughNinetyDegrees_StaysFinite()
+    {
+        // At the differential-drive tug's tightest turns the towing angle has no
+        // steady value, so it sweeps past 90 degrees, where the towed gear's
+        // curvature, tan of the angle over the wheelbase, has a pole.
+        var vehicle = Playground.Load()
+            .CreateArticulatedVehicle("differential-drive-towbarless-a320");
+
+        var states = Drive(vehicle, 12, 0.01, _ => 0.385);
+
+        Assert.True(states[^1].TowingAngle > 100 * Degree);
+        Assert.All(states, state => Assert.True(double.IsFinite(state.TowingAngle)));
+    }
+
+    [Theory]
+    [InlineData("front-steer-towbarless-a320", 1)]
+    [InlineData("front-steer-towbarless-a320", -1)]
+    [InlineData("differential-drive-towbarless-a320", 1)]
+    [InlineData("differential-drive-towbarless-a320", -1)]
+    [InlineData("front-steer-towbar-a320", 1)]
+    [InlineData("front-steer-towbar-a320", -1)]
+    public void Propagate_WavingPath_RollsEveryTowedAxleWithoutSlip(
+        string id,
+        double direction)
+    {
+        const double Step = 0.01;
+        var vehicle = Playground.Load().CreateArticulatedVehicle(id);
+
+        // Stopped short of a jackknife, which reversing leads to.
+        var states = Drive(vehicle, 40, Step, Wave(0.25, 15), direction)
+            .TakeWhile(state => Math.Abs(state.TowingAngle) < 170 * Degree
+                && Math.Abs(state.TowbarAngle) < 170 * Degree)
+            .ToList();
+
+        // The speed across each axle's heading, per unit tug speed, by central
+        // differences. A towbar's axle is the towed gear.
+        var maxSideSpeed = 0.0;
+        for (var stateIndex = 1; stateIndex < states.Count - 1; stateIndex++)
+        {
+            var before = vehicle.GetAircraftPose(states[stateIndex - 1]);
+            var after = vehicle.GetAircraftPose(states[stateIndex + 1]);
+            var aircraftPose = vehicle.GetAircraftPose(states[stateIndex]);
+            maxSideSpeed = Math.Max(maxSideSpeed, Math.Abs(GetSideSpeed(
+                aircraftPose.Theta,
+                new Point2d(before.X, before.Y),
+                new Point2d(after.X, after.Y))));
+            if (vehicle.TowbarLength is null)
+                continue;
+
+            maxSideSpeed = Math.Max(maxSideSpeed, Math.Abs(GetSideSpeed(
+                states[stateIndex].TugPose.Theta - states[stateIndex].TowbarAngle,
+                GetTowedGear(vehicle, states[stateIndex - 1]),
+                GetTowedGear(vehicle, states[stateIndex + 1]))));
+        }
+
+        Assert.True(states.Count > 1000);
+        Assert.InRange(maxSideSpeed, 0, 1e-4);
+
+        double GetSideSpeed(double heading, Point2d before, Point2d after)
+            => Point2d.Cross(
+                new Point2d(Math.Cos(heading), Math.Sin(heading)),
+                (after - before) / (2 * Step));
+    }
+
+    [Theory]
+    [InlineData("front-steer-towbarless-a320")]
+    [InlineData("differential-drive-towbarless-a320")]
+    [InlineData("front-steer-towbar-a320")]
+    public void Propagate_ConstantCurvature_SettlesOnTheClosedFormRadius(string id)
+    {
+        // Each axle circles the tug's center at the root of the leading
+        // radius squared, plus the hitch offset squared, minus the length
+        // squared.
+        const double Curvature = 0.06;
+        var vehicle = Playground.Load().CreateArticulatedVehicle(id);
+        var radius = 1 / Curvature;
+        if (vehicle.TowbarLength is { } towbarLength)
+            radius = Math.Sqrt(radius * radius
+                + vehicle.Tug.HitchOffset * vehicle.Tug.HitchOffset
+                - towbarLength * towbarLength);
+        var hitchOffset = vehicle.TowbarLength is null
+            ? vehicle.Tug.HitchOffset
+            : 0;
+        var wheelbase = vehicle.LandingGear.Wheelbase;
+        var expectedRadius = Math.Sqrt(radius * radius
+            + hitchOffset * hitchOffset
+            - wheelbase * wheelbase);
+
+        var state = Drive(vehicle, 800, 0.05, _ => Curvature)[^1];
+
+        var tugPose = state.TugPose;
+        var center = new Point2d(
+            tugPose.X - tugPose.SinTheta / Curvature,
+            tugPose.Y + tugPose.CosTheta / Curvature);
+        var aircraftPose = vehicle.GetAircraftPose(state);
+        Assert.Equal(
+            expectedRadius,
+            Point2d.Distance(new(aircraftPose.X, aircraftPose.Y), center),
+            1e-6);
+    }
+
+    [Fact]
+    public void Propagate_ZeroHitchOffset_CurvesAircraftByTanOfTowingAngle()
+    {
+        // With the hitch on the tug's base link, the aircraft is a car steered
+        // at the towing angle, its curvature tan of that over the wheelbase.
+        const double Step = 0.001;
+        var vehicle = Playground.Load()
+            .CreateArticulatedVehicle("differential-drive-towbarless-a320");
+        var wheelbase = vehicle.LandingGear.Wheelbase;
+
+        var states = Drive(vehicle, 40, Step, Wave(0.25, 15));
+
+        var maxCurvatureError = 0.0;
+        for (var stateIndex = 1; stateIndex < states.Count - 1; stateIndex++)
+        {
+            var towingAngle = states[stateIndex].TowingAngle;
+            if (Math.Abs(Math.Cos(towingAngle)) < 0.2)
+                continue;
+
+            var before = vehicle.GetAircraftPose(states[stateIndex - 1]);
+            var after = vehicle.GetAircraftPose(states[stateIndex + 1]);
+            var distance = Math.Sign(Math.Cos(towingAngle)) * Point2d.Distance(
+                new(before.X, before.Y),
+                new(after.X, after.Y));
+            maxCurvatureError = Math.Max(
+                maxCurvatureError,
+                Math.Abs((after.Theta - before.Theta) / distance
+                    - Math.Tan(towingAngle) / wheelbase));
+        }
+
+        Assert.InRange(maxCurvatureError, 0, 1e-6);
+    }
+
+    [Theory]
+    [InlineData("front-steer-towbarless-a320")]
+    [InlineData("differential-drive-towbarless-a320")]
+    [InlineData("front-steer-towbar-a320")]
+    public void Propagate_ForwardThenBackAlongThePath_ReturnsToTheStart(string id)
+    {
+        const double Length = 40;
+        var vehicle = Playground.Load().CreateArticulatedVehicle(id);
+        var curvature = Wave(0.2, 17);
+
+        var end = Drive(vehicle, Length, 0.05, curvature)[^1];
+        var start = Drive(
+            vehicle,
+            Length,
+            0.05,
+            distance => curvature(Length - distance),
+            direction: -1,
+            start: end)[^1];
+
+        Assert.Equal(0, start.TugPose.X, 1e-6);
+        Assert.Equal(0, start.TugPose.Y, 1e-6);
+        Assert.Equal(0, start.TowingAngle, 1e-6);
+        Assert.Equal(0, start.TowbarAngle, 1e-6);
+    }
+
+    [Theory]
+    [InlineData("front-steer-towbarless-a320")]
+    [InlineData("front-steer-towbar-a320")]
+    public void Propagate_HalfMeterSteps_StaysWithinHalfAMillimeterOfFineSteps(
+        string id)
+    {
+        var vehicle = Playground.Load().CreateArticulatedVehicle(id);
+        var curvature = Wave(0.3, 10);
+
+        var fine = vehicle.GetAircraftPose(
+            Drive(vehicle, 20, 0.0005, curvature)[^1]);
+        var coarse = vehicle.GetAircraftPose(
+            Drive(vehicle, 20, 0.5, curvature)[^1]);
+
+        Assert.InRange(
+            Point2d.Distance(new(fine.X, fine.Y), new(coarse.X, coarse.Y)),
+            0,
+            0.0005);
+    }
+
+    [Fact]
+    public void Propagate_PivotAboutZeroHitchOffset_LeavesTheAircraftInPlace()
+    {
+        var vehicle = Playground.Load()
+            .CreateArticulatedVehicle("differential-drive-towbarless-a320");
+        var state = new ArticulatedVehicleState(new Pose2d(3, -2, 0.4), 0.1);
+
+        var pivoted = vehicle.Propagate(state, Math.PI / 2, 0, 1, 1, 1);
+
+        var before = vehicle.GetAircraftPose(state);
+        var after = vehicle.GetAircraftPose(pivoted);
+        Assert.Equal(before.X, after.X, 1e-12);
+        Assert.Equal(before.Y, after.Y, 1e-12);
+        Assert.Equal(before.Theta, after.Theta, 1e-12);
+        Assert.Equal(state.TowingAngle + Math.PI / 2, pivoted.TowingAngle, 1e-12);
+    }
+
+    [Fact]
+    public void GetAircraftPose_StraightTowbar_IsTheChainsLengthBehindTheTug()
+    {
+        var vehicle = Playground.Load()
+            .CreateArticulatedVehicle("front-steer-towbar-a320");
+
+        var aircraftPose = vehicle.GetAircraftPose(default);
+
+        Assert.Equal(
+            -(vehicle.Tug.HitchOffset
+                + vehicle.TowbarLength!.Value
+                + vehicle.LandingGear.Wheelbase),
+            aircraftPose.X,
+            1e-12);
+        Assert.Equal(0, aircraftPose.Y, 1e-12);
+        Assert.Equal(0, aircraftPose.Theta, 1e-12);
+    }
+
+    // A curvature varying as a sine of the distance travelled.
+    private static Func<double, double> Wave(double amplitude, double period)
+        => distance => amplitude * Math.Sin(2 * Math.PI * distance / period);
+
+    // Drives along a curvature profile at unit speed, backward when direction
+    // is -1, from start or else the straight configuration at the origin, and
+    // returns every configuration.
+    private static List<ArticulatedVehicleState> Drive(
+        ArticulatedVehicle vehicle,
+        double length,
+        double step,
+        Func<double, double> curvature,
+        double direction = 1,
+        ArticulatedVehicleState start = default)
+    {
+        List<ArticulatedVehicleState> states = [start];
+        var stepCount = (int)Math.Round(length / step);
+        for (var stepIndex = 0; stepIndex < stepCount; stepIndex++)
+        {
+            var distance = stepIndex * step;
+            states.Add(vehicle.Propagate(
+                states[^1],
+                step,
+                direction,
+                direction * curvature(distance),
+                direction * curvature(distance + step / 2),
+                direction * curvature(distance + step)));
+        }
+        return states;
+    }
+
+    // The towed gear, at the aircraft's wheelbase ahead of its axle.
+    private static Point2d GetTowedGear(
+        ArticulatedVehicle vehicle,
+        ArticulatedVehicleState state)
+        => vehicle.GetAircraftPose(state)
+            .TransformPoint(new(vehicle.LandingGear.Wheelbase, 0));
 }
