@@ -11,6 +11,23 @@
 }
 
 <div class="toolbar" role="toolbar" aria-label="Scene" @ref="_host">
+    <div role="radiogroup" aria-label="Tool">
+        @RenderTool(
+            "Transform",
+            "W",
+            new Icons.Regular.Size20.ArrowMove(),
+            () => ToolChanged.InvokeAsync(EditorTool.Transform),
+            isChecked: Tool == EditorTool.Transform)
+        @RenderTool(
+            "Drive",
+            "D",
+            new Icons.Regular.Size20.Joystick(),
+            () => ToolChanged.InvokeAsync(EditorTool.Drive),
+            isChecked: Tool == EditorTool.Drive)
+    </div>
+    <div class="separator"
+         role="separator"
+         aria-orientation="vertical"></div>
     @RenderTool("Add Box", "Shift+A", new Icons.Regular.Size20.SquareAdd(), Add)
     <label title="Import Models (Ctrl+I)">
         <input type="file"
@@ -68,6 +85,13 @@
     [Parameter, EditorRequired]
     public Func<Point2d> ViewCenter { get; set; } = null!;
 
+    /// <summary>The viewport's tool.</summary>
+    [Parameter]
+    public EditorTool Tool { get; set; }
+
+    [Parameter]
+    public EventCallback<EditorTool> ToolChanged { get; set; }
+
     [Parameter]
     public EventCallback SceneChanged { get; set; }
 
@@ -89,14 +113,18 @@
             "initialize", _host);
     }
 
-    // A button titled with the first of its shortcuts.
+    // A button titled with the first of its shortcuts, or, given whether it
+    // is checked, a radio button of its group.
     private RenderFragment RenderTool(
         string name,
         string shortcuts,
         Icon icon,
         Func<Task> action,
-        bool isEnabled = true)
+        bool isEnabled = true,
+        bool? isChecked = null)
         => @<button type="button"
+                    role="@(isChecked is null ? null : "radio")"
+                    aria-checked="@(isChecked?.ToString().ToLowerInvariant())"
                     title="@($"{name} ({shortcuts.Split(' ')[0]
                         .Replace("Control", "Ctrl")
                         .Replace("Delete", "Del")})")"

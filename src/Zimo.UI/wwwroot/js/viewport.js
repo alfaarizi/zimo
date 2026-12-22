@@ -15,6 +15,7 @@ import {
     setMaxTowingAngle,
     setTowing
 } from './colliders.js';
+import { createDriveHandle } from './drive-handle.js';
 import { createGizmo } from './gizmo.js';
 import {
     load as loadModel,
@@ -199,13 +200,19 @@ function createViewport() {
     const pick = createPicker(camera, canvas);
     const abortController = new AbortController();
     const resizeObserver = new ResizeObserver(resize);
+    const driveHandle = createDriveHandle(
+        camera,
+        canvas,
+        (...step) => invoke('Drive', ...step),
+        requestRender,
+        abortController.signal);
     const gizmo = createGizmo(
         camera,
         canvas,
         (...step) => invoke('Transform', ...step),
         requestRender,
         abortController.signal);
-    scene.add(gizmo.object);
+    scene.add(driveHandle.object, gizmo.object);
 
     const shadowCasterBox = new THREE.Box3();
     const shadowCasterSphere = new THREE.Sphere();
@@ -213,6 +220,8 @@ function createViewport() {
     let frameRequestId = null;
     let clickOrigin = null;
     let selection = { selectedIds: [], activeId: null };
+    // As .NET's EditorTool: the gizmo shows only to transform.
+    let tool = 'Transform';
 
     function render() {
         // Fits the key light's shadow to the shown models, for the sharpest one.
@@ -600,14 +609,27 @@ function createViewport() {
         requestRender();
     }
 
-    // At the active object, else amid the selection, while any is shown.
+    function setTool(name) {
+        tool = name;
+        placeGizmo();
+        requestRender();
+    }
+
+    function setDriveHandle(json) {
+        driveHandle.moveTo(JSON.parse(json));
+        requestRender();
+    }
+
+    // At the active object, else amid the selection, while any is shown and
+    // the tool transforms.
     function placeGizmo() {
         const { selectedIds, activeId } = selection;
         const selectedObjects = selectedIds
             .map(id => objectsById.get(id))
             .filter(Boolean);
 
-        if (!selectedObjects.some(object => object.visible)) {
+        if (tool !== 'Transform'
+            || !selectedObjects.some(object => object.visible)) {
             gizmo.moveTo(null);
             return;
         }
@@ -691,6 +713,7 @@ function createViewport() {
         for (const loading of collidersByUrl.values())
             loading.then(disposeColliderShapes, () => {});
 
+        driveHandle.dispose();
         gizmo.dispose();
         keyLight.dispose();
         scene.environment.dispose();
@@ -756,6 +779,8 @@ function createViewport() {
             setVisibility,
             setCollisions,
             setTowingShapes,
+            setTool,
+            setDriveHandle,
             drawWhenLoaded,
             getViewCenter,
             dispose

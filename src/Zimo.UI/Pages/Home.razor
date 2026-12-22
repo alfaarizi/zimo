@@ -27,11 +27,13 @@
               Visibility="@_visibility"
               History="@_history"
               Towing="@_towing"
+              Tool="@_tool"
               SceneChanged="StateHasChanged" />
     <Toolbar Scene="@_scene"
              Selection="@_selection"
              History="@_history"
              ViewCenter="() => _viewport.GetViewCenter()"
+             @bind-Tool="_tool"
              SceneChanged="StateHasChanged" />
     <Inspector Scene="@_scene"
                Selection="@_selection"
@@ -65,6 +67,7 @@
     private readonly SceneHistory _history;
     private readonly VisibilityModel _visibility = new();
     private readonly TowingModel _towing = new();
+    private EditorTool _tool;
     private readonly Timer _saveTimer;
     private Viewport _viewport = null!;
     private IJSInProcessObjectReference? _pageHiddenListener;

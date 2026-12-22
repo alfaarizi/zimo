@@ -97,6 +97,117 @@ public class ArticulatedVehicleTests
         Assert.InRange(state.TowbarAngle, -Math.PI, Math.PI);
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(95, true)]
+    [InlineData(-95, true)]
+    [InlineData(95.1, false)]
+    [InlineData(-120, false)]
+    [InlineData(370, true)]
+    public void IsWithinLimits_TowingAngle_ComparesWithTheMaxTowingAngle(
+        double towingAngle,
+        bool expected)
+    {
+        var vehicle = Playground.Load()
+            .CreateArticulatedVehicle("front-steer-towbarless-a320");
+
+        var isWithinLimits = vehicle.IsWithinLimits(
+            new(default, towingAngle * Degree));
+
+        Assert.Equal(expected, isWithinLimits);
+    }
+
+    [Theory]
+    [InlineData(80, true)]
+    [InlineData(-80, true)]
+    [InlineData(80.5, false)]
+    public void IsWithinLimits_TowbarAngle_ComparesWithTheTugsMaxTowbarAngle(
+        double towbarAngle,
+        bool expected)
+    {
+        var vehicle = Playground.Load()
+            .CreateArticulatedVehicle("front-steer-towbar-a320");
+
+        var isWithinLimits = vehicle.IsWithinLimits(
+            new(default, 0, towbarAngle * Degree));
+
+        Assert.Equal(expected, isWithinLimits);
+    }
+
+    [Fact]
+    public void EnforceLimits_WithinLimits_KeepsTheYawRate()
+    {
+        var vehicle = Playground.Load()
+            .CreateArticulatedVehicle("front-steer-towbarless-a320");
+
+        var yawRate = vehicle.EnforceLimits(default, 0.1, 1, 0.3);
+
+        Assert.Equal(0.3, yawRate);
+    }
+
+    [Theory]
+    [InlineData(-2, 5, 2)]
+    [InlineData(1, -5, -1)]
+    [InlineData(0, 1, 0)]
+    public void EnforceLimits_AckermannTug_KeepsWithinItsMaxCurvature(
+        double speed,
+        double yawRate,
+        double expectedCurvatures)
+    {
+        var vehicle = Playground.Load()
+            .CreateArticulatedVehicle("front-steer-towbarless-a320");
+
+        var enforced = vehicle.EnforceLimits(default, 0.1, speed, yawRate);
+
+        Assert.Equal(expectedCurvatures * vehicle.Tug.MaxCurvature, enforced);
+    }
+
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(-1, -1)]
+    public void EnforceLimits_RotatingInPlaceAtTheTowingLimit_TurnsOnlyBack(
+        double yawRate,
+        double expected)
+    {
+        var vehicle = Playground.Load()
+            .CreateArticulatedVehicle("differential-drive-towbarless-a320");
+        var state = new ArticulatedVehicleState(default, 95 * Degree);
+
+        var enforced = vehicle.EnforceLimits(state, 0.1, 0, yawRate);
+
+        Assert.Equal(expected, enforced);
+    }
+
+    [Theory]
+    [InlineData("front-steer-towbarless-a320", 1, 1)]
+    [InlineData("front-steer-towbarless-a320", -1, 0)]
+    [InlineData("differential-drive-towbarless-a320", -1, 0)]
+    public void EnforceLimits_DrivingIntoTheTowingLimit_HoldsItThere(
+        string id,
+        double speed,
+        double curvatures)
+    {
+        // Forward at full lock, or reversing straight into a jackknife.
+        var vehicle = Playground.Load().CreateArticulatedVehicle(id);
+        var curvature = double.IsFinite(vehicle.Tug.MaxCurvature)
+            ? curvatures * vehicle.Tug.MaxCurvature
+            : curvatures;
+        var state = new ArticulatedVehicleState(default, 30 * Degree);
+
+        for (var stepIndex = 0; stepIndex < 2000; stepIndex++)
+        {
+            var yawRate = vehicle.EnforceLimits(
+                state, 0.05, speed, curvature * speed);
+            Assert.True(yawRate.HasValue);
+            var enforced = yawRate.GetValueOrDefault();
+            state = vehicle.Propagate(
+                state, 0.05, speed, enforced, enforced, enforced);
+            Assert.True(vehicle.IsWithinLimits(state));
+        }
+
+        Assert.Equal(95 * Degree, Math.Abs(state.TowingAngle), 1e-3);
+    }
+
     [Fact]
     public void Propagate_TowingAngleThroughNinetyDegrees_StaysFinite()
     {

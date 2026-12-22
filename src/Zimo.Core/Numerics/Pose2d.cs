@@ -98,6 +98,22 @@ public readonly record struct Pose2d
     }
 
     /// <summary>
+    /// Moves the pose along a circular arc of the specified length and turn angle.
+    /// </summary>
+    /// <remarks>
+    /// Exact for constant curvature, with straight-line motion for zero turn
+    /// and rotation in place for zero length. Based on GTSAM's Pose2::Expmap.
+    /// </remarks>
+    public Pose2d MoveAlongArc(double length, double turn)
+    {
+        // Computes the chord length along the midpoint heading.
+        var halfTurn = turn / 2;
+        var chord = halfTurn == 0 ? length : length * Math.Sin(halfTurn) / halfTurn;
+        var (sin, cos) = Math.SinCos(Theta + halfTurn);
+        return new(X + chord * cos, Y + chord * sin, Theta + turn);
+    }
+
+    /// <summary>
     /// Moves the pose with a frame from <paramref name="before"/> to
     /// <paramref name="after"/>, preserving its relative pose.
     /// </summary>

@@ -21,6 +21,26 @@ public sealed class Pose2dTests
         Assert.Equal(cos, world.CosTheta, 1e-15);
     }
 
+    [Theory]
+    [InlineData(2, 0, 2, 0, 0)]
+    [InlineData(Math.PI, Math.PI / 2, 2, 2, Math.PI / 2)]
+    [InlineData(0, 1, 0, 0, 1)]
+    [InlineData(2, 1e-12, 2, 1e-12, 1e-12)]
+    public void MoveAlongArc_FromTheOrigin_EndsOnTheArc(
+        double length,
+        double turn,
+        double x,
+        double y,
+        double theta)
+    {
+        // Straight, a quarter circle of radius 2, in place, and nearly straight.
+        var pose = default(Pose2d).MoveAlongArc(length, turn);
+
+        Assert.Equal(x, pose.X, 1e-12);
+        Assert.Equal(y, pose.Y, 1e-12);
+        Assert.Equal(theta, pose.Theta, 1e-15);
+    }
+
     [Fact]
     public void TransformPose_ThenInverseTransformPose_ReturnsThePose()
     {

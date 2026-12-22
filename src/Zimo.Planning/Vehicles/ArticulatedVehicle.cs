@@ -10,6 +10,10 @@ namespace Zimo.Planning.Vehicles;
 /// </remarks>
 public sealed record ArticulatedVehicle
 {
+    // Margin below the hitch angle limit, in radians, to account for
+    // second-order integration error.
+    private const double LimitMargin = 1e-4;
+
     // Caches the aircraft wheelbase for state propagation.
     private readonly double _aircraftWheelbase;
 
@@ -109,6 +113,96 @@ public sealed record ArticulatedVehicle
             },
             Math.IEEERemainder(heading - aircraftPose.Theta, Math.Tau),
             Math.IEEERemainder(tugPose.Theta - heading, Math.Tau));
+    }
+
+    /// <summary>
+    /// Tests whether the hitch angles satisfy the vehicle's kinematic limits.
+    /// </summary>
+    /// <remarks>
+    /// Normalizes angles to [-pi, pi] before comparison.
+    /// <see cref="Propagate"/> does not enforce these limits.
+    /// Based on MoveIt's RobotState::satisfiesBounds.
+    /// </remarks>
+    public bool IsWithinLimits(in ArticulatedVehicleState state)
+    {
+        return IsWithin(state.TowingAngle, MaxTowingAngle)
+            && (Tug.MaxTowbarAngle is not { } maxTowbarAngle
+                || IsWithin(state.TowbarAngle, maxTowbarAngle));
+
+        // Tests whether the normalized angle satisfies a symmetric angular limit.
+        // The angle is in radians and the limit is in degrees.
+        static bool IsWithin(double angle, double maxAngle)
+            => Math.Abs(Math.IEEERemainder(angle, Math.Tau))
+                <= double.DegreesToRadians(maxAngle);
+    }
+
+    /// <summary>
+    /// Clamps the commanded yaw rate to satisfy the tug's curvature limit
+    /// and the vehicle's hitch angle limits.
+    /// </summary>
+    /// <param name="state">The initial vehicle state.</param>
+    /// <param name="step">The positive integration step.</param>
+    /// <param name="speed">The signed longitudinal speed, in meters per second.</param>
+    /// <param name="yawRate">The commanded yaw rate, in radians per second.</param>
+    /// <returns>
+    /// The nearest feasible yaw rate, or <see langword="null"/> if none exists.
+    /// </returns>
+    /// <remarks>
+    /// Uses first-order hitch angle predictions with an inward safety margin.
+    /// Allows existing limit violations only if they do not increase.
+    /// Based on ros2_control's joint limiters.
+    /// </remarks>
+    public double? EnforceLimits(
+        in ArticulatedVehicleState state,
+        double step,
+        double speed,
+        double yawRate)
+    {
+        var maxYawRate = double.IsFinite(Tug.MaxCurvature)
+            ? Tug.MaxCurvature * Math.Abs(speed)
+            : double.PositiveInfinity;
+        var (minimum, maximum) = (-maxYawRate, maxYawRate);
+        var speedRates = ComputeAngleRates(state, speed, 0);
+        var unitYawRates = ComputeAngleRates(state, 0, 1);
+        Bound(
+            state.TowingAngle,
+            speedRates.TowingAngleRate,
+            unitYawRates.TowingAngleRate,
+            MaxTowingAngle);
+        if (Tug.MaxTowbarAngle is { } maxTowbarAngle)
+            Bound(
+                state.TowbarAngle,
+                speedRates.TowbarAngleRate,
+                unitYawRates.TowbarAngleRate,
+                maxTowbarAngle);
+        return minimum <= maximum ? Math.Clamp(yawRate, minimum, maximum) : null;
+
+        // Restricts the feasible yaw rate interval using the hitch angle's
+        // first-order prediction.
+        void Bound(
+            double angle,
+            double speedRate,
+            double unitYawRate,
+            double maxAngle)
+        {
+            // A 180-degree limit permits every normalized angle.
+            if (maxAngle >= 180)
+                return;
+
+            angle = Math.IEEERemainder(angle, Math.Tau);
+            var limit = double.DegreesToRadians(maxAngle) - LimitMargin;
+            var low = (Math.Min(-limit, angle) - angle) / step - speedRate;
+            var high = (Math.Max(limit, angle) - angle) / step - speedRate;
+            if (unitYawRate == 0)
+            {
+                if (low > 0 || high < 0)
+                    (minimum, maximum) = (1, 0);
+                return;
+            }
+            var (fromLow, fromHigh) = (low / unitYawRate, high / unitYawRate);
+            minimum = Math.Max(minimum, Math.Min(fromLow, fromHigh));
+            maximum = Math.Min(maximum, Math.Max(fromLow, fromHigh));
+        }
     }
 
     /// <summary>
