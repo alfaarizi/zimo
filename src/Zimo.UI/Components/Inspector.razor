@@ -167,12 +167,10 @@
         };
     }
 
-    // Selects the new colliders' prisms, the first active.
+    // Keeps the objects selected, so the gizmo moves them with their colliders.
     private Task AddColliders()
     {
-        string[] ids = [];
-        History.Record(() => ids = Scene.AddColliders(Selection.SelectedIds));
-        Selection.Select(ids, SelectionOperation.Replace, ids[0]);
+        History.Record(() => Scene.AddColliders(Selection.SelectedIds));
         return SceneChanged.InvokeAsync();
     }
 

@@ -29,33 +29,28 @@ internal static class SceneExtensions
 
     /// <summary>
     /// Adds a collider to each object of <paramref name="ids"/> drawn as a mesh
-    /// and without one, and returns the ids of the colliders' prisms.
+    /// and without one.
     /// </summary>
     /// <remarks>
     /// Each part of a collider is a child of its object, so the collider moves,
     /// hides, copies and deletes with it.
     /// </remarks>
-    public static string[] AddColliders(this Scene scene, IEnumerable<string> ids)
-    {
-        BoxPrimitive[] boxes =
+    public static void AddColliders(this Scene scene, IEnumerable<string> ids)
+        => scene.SetBoxes(
         [
-            .. ids.Select(id => scene[id]).Where(box => CanAddCollider(scene, box))
-        ];
-        scene.SetBoxes(
-        [
-            .. boxes.SelectMany(box => ColliderParts.Select(part => box with
-            {
-                Id = $"{box.Id}/{part.Path}",
-                Style = box.Style with
+            .. ids.Select(id => scene[id])
+                .Where(box => CanAddCollider(scene, box))
+                .SelectMany(box => ColliderParts.Select(part => box with
                 {
-                    Color = ColliderColor,
-                    FillMode = FillMode.Wireframe,
-                    Display = part.Display
-                }
-            }))
+                    Id = $"{box.Id}/{part.Path}",
+                    Style = box.Style with
+                    {
+                        Color = ColliderColor,
+                        FillMode = FillMode.Wireframe,
+                        Display = part.Display
+                    }
+                }))
         ]);
-        return [.. boxes.Select(box => $"{box.Id}/{PrismsPath}")];
-    }
 
     /// <summary>
     /// Replaces each object of <paramref name="ids"/> with

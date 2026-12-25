@@ -88,28 +88,21 @@ public sealed class TowingModel
     }
 
     /// <summary>
-    /// Moves each tug near a towed gear onto it, and sets each tug's towbar,
-    /// if any, as a child part. A scene rule.
+    /// Moves each tug near a towed gear onto it, with its parts, and sets each
+    /// tug's towbar, if any, as a child part. A scene rule.
     /// </summary>
     public void CoupleTugs(Scene scene)
     {
         List<BoxPrimitive> boxes = [];
         foreach (var (box, description, tugPose, coupling) in FindTugs(scene))
         {
-            var (placedPose, towbarAngle) = (tugPose, 0.0);
-            if (coupling is { State: var state })
-            {
-                (placedPose, towbarAngle) = (state.TugPose, state.TowbarAngle);
-                AddIfChanged(PlaceTug(box, description, placedPose));
-            }
             // Trailing straight behind while decoupled.
-            if (description.Info.TowbarLength is { } towbarLength)
-                AddIfChanged(PlaceTowbar(
-                    box.Id,
-                    description.Info,
-                    placedPose,
-                    towbarAngle,
-                    towbarLength));
+            var (movedPose, towbarAngle) = coupling is { State: var state }
+                ? (state.TugPose, state.TowbarAngle)
+                : (tugPose, 0.0);
+            foreach (var part in MoveTug(
+                scene, box, description, tugPose, movedPose, towbarAngle))
+                AddIfChanged(part);
         }
         scene.SetBoxes(CollectionsMarshal.AsSpan(boxes));
 
@@ -137,8 +130,8 @@ public sealed class TowingModel
 
     /// <summary>
     /// Gets the drive handle of the vehicle of the object at
-    /// <paramref name="id"/>, if any: the tug it is, or for an aircraft, the
-    /// tug coupled to it, else the aircraft.
+    /// <paramref name="id"/> or that it is part of, if any: a tug, or for an
+    /// aircraft, the tug coupled to it, else the aircraft.
     /// </summary>
     public DriveHandle? GetDriveHandle(Scene scene, string? id)
         => id is not null && TryFindDrivenVehicle(scene, id, out var vehicle)
@@ -379,6 +372,29 @@ public sealed class TowingModel
         };
     }
 
+    // A tug's boxes as its base link moves from tugPose to movedPose: itself,
+    // built from its angle, its parts, and its towbar, if any, at the towbar
+    // angle, so it stays on the gear that it holds.
+    private IEnumerable<BoxPrimitive> MoveTug(
+        Scene scene,
+        BoxPrimitive box,
+        TugDescription description,
+        Pose2d tugPose,
+        Pose2d movedPose,
+        double towbarAngle)
+    {
+        yield return PlaceTug(box, description, movedPose);
+
+        var towbarId = GetTowbarId(box.Id);
+        foreach (var part in MoveSubtree(scene, box.Id, tugPose, movedPose))
+            if (part.Id != box.Id && part.Id != towbarId)
+                yield return part;
+
+        if (description.Info.TowbarLength is { } towbarLength)
+            yield return PlaceTowbar(
+                box.Id, description.Info, movedPose, towbarAngle, towbarLength);
+    }
+
     // The vehicle of the object at id: a tug, with the aircraft coupled to it,
     // if any, or else an aircraft alone, rolling about its main gear and
     // steered by its towed gear within the max towing angle. Its drive
@@ -389,6 +405,14 @@ public sealed class TowingModel
         string id,
         out DrivenVehicle drivenVehicle)
     {
+        // For a part, as of a collider, the vehicle whose mesh it is under.
+        id = ScenePath.GetAncestorsAndSelf(id).FirstOrDefault(
+            pathId => scene.TryGetBox(pathId, out var pathBox)
+                && pathBox.Style is
+                {
+                    Model: not null,
+                    Display: ModelDisplayMode.Mesh
+                }) ?? id;
         foreach (var (box, description, tugPose, coupling) in FindTugs(scene))
         {
             if (box.Id != id && coupling?.AircraftId != id)
@@ -452,6 +476,10 @@ public sealed class TowingModel
                         State: var state
                     })
                     return MoveTug(
+                        scene,
+                        box,
+                        description,
+                        tugPose,
                         tugPose.MoveAlongArc(0, rotation).MoveAlongArc(pull, turn),
                         0);
 
@@ -464,7 +492,13 @@ public sealed class TowingModel
                         vehicle, state, pull, turn, length);
                 return
                 [
-                    .. MoveTug(state.TugPose, state.TowbarAngle),
+                    .. MoveTug(
+                        scene,
+                        box,
+                        description,
+                        tugPose,
+                        state.TugPose,
+                        state.TowbarAngle),
                     .. MoveSubtree(
                         scene,
                         aircraftId,
@@ -472,22 +506,6 @@ public sealed class TowingModel
                         vehicle.GetAircraftPose(state))
                 ];
             }
-
-            // With its parts, built from its angle, and its towbar, if any, at
-            // the towbar angle, so it stays on the gear that it holds.
-            IEnumerable<BoxPrimitive> MoveTug(Pose2d movedPose, double towbarAngle)
-                => MoveSubtree(scene, box.Id, tugPose, movedPose).Select(part =>
-                    part.Id == box.Id
-                        ? PlaceTug(box, description, movedPose)
-                        : info.TowbarLength is { } towbarLength
-                            && part.Id == GetTowbarId(box.Id)
-                            ? PlaceTowbar(
-                                box.Id,
-                                info,
-                                movedPose,
-                                towbarAngle,
-                                towbarLength)
-                            : part);
         }
 
         if (scene.TryGetBox(id, out var aircraftBox)
