@@ -236,9 +236,9 @@ export function retain(urls) {
 }
 
 /**
- * Reads the stored collider of the model at url, its prisms and landing gear
- * serialized by .NET's ConvexPrismSerializer and LandingGearSerializer, if
- * the model is stored and this build computed it.
+ * Reads the stored collider of the model at url, its prisms serialized by
+ * .NET's ConvexPrismSerializer, if the model is stored and this build computed
+ * it.
  */
 export async function readCollider(url) {
     if (!url.startsWith(STORED_URL_PREFIX))
@@ -247,20 +247,17 @@ export async function readCollider(url) {
     const storedCollider = await transact('readonly', colliderStore =>
         colliderStore.get(url), 'colliders');
     return storedCollider?.version === COLLIDER_VERSION
-        ? {
-            prisms: storedCollider.prisms,
-            landingGear: storedCollider.landingGear
-        }
+        ? storedCollider.prisms
         : undefined;
 }
 
 /** Keeps the collider of a stored model at url, for reloads. */
-export function storeCollider(url, { prisms, landingGear }) {
+export function storeCollider(url, prisms) {
     if (!url.startsWith(STORED_URL_PREFIX))
         return;
 
     transact('readwrite', colliderStore => colliderStore.put(
-        { version: COLLIDER_VERSION, prisms, landingGear }, url), 'colliders')
+        { version: COLLIDER_VERSION, prisms }, url), 'colliders')
         .catch(error => console.warn('Failed to store a collider.', error));
 }
 

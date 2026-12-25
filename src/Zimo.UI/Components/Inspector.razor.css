@@ -54,13 +54,6 @@ fieldset fieldset legend {
     color: #bcc5d0;
 }
 
-/* An object's own fields, apart from the record before them. */
-.inspector > fieldset + label {
-    margin-top: 8px;
-    padding-top: 6px;
-    border-top: 1px solid #414952;
-}
-
 label {
     display: grid;
     grid-template-columns: 67px minmax(0, 1fr);

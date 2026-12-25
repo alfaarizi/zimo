@@ -49,8 +49,6 @@
     private (VisibilityModel? Visibility, long Version) _lastSyncedVisibility;
     private (Scene? Scene, long Version, long CollisionsVersion) _lastCheckedScene;
     private string? _lastSyncedCollisions;
-    private (Scene? Scene, long Version, long TowingVersion) _lastPosedScene;
-    private string? _lastSyncedTowing;
     private EditorTool? _lastSyncedTool;
     private (
         Scene? Scene,
@@ -108,18 +106,6 @@
             _lastSyncedCollisions = collisions;
         }
 
-        // What each landing gear part's wedge draws of its tug, sent only when
-        // that changes.
-        if (_lastPosedScene != (Scene, Scene.Version, Towing.Version))
-        {
-            var towing = JsonSerializer.Serialize(
-                Towing.FindTowingShapes(Scene),
-                AppJsonContext.Default.DictionaryStringTowingShapes);
-            if (towing != _lastSyncedTowing)
-                _viewport.InvokeVoid("setTowingShapes", towing);
-            _lastSyncedTowing = towing;
-        }
-
         if (_lastSyncedTool != Tool)
             _viewport.InvokeVoid("setTool", Tool);
 
@@ -142,7 +128,6 @@
         _lastSyncedSelection = (Selection, Selection.Version);
         _lastSyncedVisibility = (Visibility, Visibility.Version);
         _lastCheckedScene = (Scene, Scene.Version, _collisions.Version);
-        _lastPosedScene = (Scene, Scene.Version, Towing.Version);
         _lastSyncedTool = Tool;
         _lastDrivenScene
             = (Scene, Scene.Version, Selection.Version, Towing.Version, Tool);
@@ -225,22 +210,19 @@
 
     /// <summary>
     /// Sets the collider of the model at <paramref name="url"/> from the prisms
-    /// that its mesh decomposed into off the UI thread, poses the tugs that its
-    /// landing gear couples, and returns the prisms with their bounding
-    /// cylinders and the landing gear as JSON.
+    /// that its mesh decomposed into off the UI thread, and returns the prisms
+    /// with their bounding cylinders as JSON.
     /// </summary>
     /// <remarks>
     /// The <paramref name="serializedPrisms"/> are as
-    /// <see cref="ConvexPrismSerializer"/> serializes them, and the
-    /// <paramref name="serializedLandingGear"/> as
-    /// <see cref="LandingGearSerializer"/>. The model point
-    /// <paramref name="center"/> is drawn at its box's center.
+    /// <see cref="ConvexPrismSerializer"/> serializes them. The model point
+    /// <paramref name="center"/> is drawn at its box's center, so tugs couple
+    /// again from there.
     /// </remarks>
     [JSInvokable]
     public async Task<string> SetModelCollider(
         string url,
         byte[] serializedPrisms,
-        byte[] serializedLandingGear,
         Point2d center)
     {
         var collider = new CompoundShape(
@@ -248,18 +230,13 @@
             .. ConvexPrismSerializer.Deserialize(
                 MemoryMarshal.Cast<byte, double>(serializedPrisms))
         ]);
-        var landingGear = LandingGearSerializer.Deserialize(
-            MemoryMarshal.Cast<byte, double>(serializedLandingGear));
         _collisions.SetCollider(url, collider, center);
-        Towing.SetLandingGear(url, landingGear, center);
+        Towing.SetBoundsCenter(url, center);
         Scene.ApplyRules();
         StateHasChanged();
         await SceneChanged.InvokeAsync();
         return JsonSerializer.Serialize(
-            new ColliderShapes(
-                collider.Prisms,
-                collider.BoundingCylinders,
-                landingGear),
+            new ColliderShapes(collider.Prisms, collider.BoundingCylinders),
             AppJsonContext.Default.ColliderShapes);
     }
 

@@ -1,0 +1,10 @@
+<robot name="lektro_ap8800sda_ez">
+  <link name="base_link">
+    <visual>
+      <origin xyz="1.571 0 0"/>
+      <geometry>
+        <mesh filename="ni:///sha-256;tQDpCGg1lyl1_WmpDxndagwvZtOy64FoA-CRTuaN7Ug"/>
+      </geometry>
+    </visual>
+  </link>
+</robot>

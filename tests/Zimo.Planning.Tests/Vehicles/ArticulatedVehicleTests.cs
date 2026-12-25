@@ -1,4 +1,3 @@
-using Zimo.Assets;
 using Zimo.Core.Numerics;
 using Zimo.Planning.Vehicles;
 
@@ -9,77 +8,26 @@ public class ArticulatedVehicleTests
     private const double Degree = Math.PI / 180;
 
     [Theory]
-    [InlineData("front-steer-towbarless-a320")]
-    [InlineData("differential-drive-towbarless-a320")]
-    [InlineData("front-steer-towbar-a320")]
-    public void Constructor_PlaygroundVehicle_DoesNotThrow(string id)
-        => Assert.Null(Record.Exception(
-            () => Playground.Load().CreateArticulatedVehicle(id)));
-
-    [Fact]
-    public void Constructor_LandingGearWithoutWheelbase_Throws()
-        => Assert.Throws<ArgumentException>(() => new ArticulatedVehicle(
-            Playground.Load().Tugs["differential-drive-towbarless"],
-            default(LandingGear),
-            maxTowingAngle: 95));
-
-    [Fact]
-    public void Constructor_ZeroTowingAngle_Throws()
-    {
-        var playground = Playground.Load();
-
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ArticulatedVehicle(
-            playground.Tugs["differential-drive-towbarless"],
-            playground.Aircraft["a320-200"].LandingGear,
-            maxTowingAngle: 0));
-    }
-
-    [Fact]
-    public void Constructor_TowbarOnTowbarlessTug_Throws()
-    {
-        var playground = Playground.Load();
-        var (landingGear, maxTowingAngle) = playground.Aircraft["a320-200"];
-
-        Assert.Throws<ArgumentException>(() => new ArticulatedVehicle(
-            playground.Tugs["front-steer-towbarless"],
-            landingGear,
-            maxTowingAngle,
-            towbarLength: 5.2));
-    }
-
-    [Fact]
-    public void Constructor_TowbarTugWithoutTowbar_Throws()
-    {
-        var playground = Playground.Load();
-        var (landingGear, maxTowingAngle) = playground.Aircraft["a320-200"];
-
-        Assert.Throws<ArgumentException>(() => new ArticulatedVehicle(
-            playground.Tugs["front-steer-towbar"],
-            landingGear,
-            maxTowingAngle));
-    }
-
-    [Theory]
-    [InlineData("front-steer-towbarless-a320")]
-    [InlineData("differential-drive-towbarless-a320")]
-    [InlineData("front-steer-towbar-a320")]
+    [InlineData("lektro_ap8800sda_ez")]
+    [InlineData("mototok_twin_7500_ng")]
+    [InlineData("eagle_ett_12")]
     public void Couple_TugNearTheTowedGear_KeepsItsHeadingAndTheAircraft(
-        string id)
+        string tugName)
     {
-        var vehicle = Playground.Load().CreateArticulatedVehicle(id);
+        var vehicle = Playground.CreateArticulatedVehicle(tugName);
         var aircraftPose = new Pose2d(3, -4, 2.5);
         var towedGear = aircraftPose.TransformPoint(
-            new(vehicle.LandingGear.Wheelbase, 0));
+            new(vehicle.AircraftInfo.Wheelbase, 0));
         // The hitch 0.3 m off the gear, or off the towbar's reach, and the tug
         // turned past pi from the aircraft.
         var heading = aircraftPose.Theta + 3.5;
-        var hitch = towedGear + ((vehicle.TowbarLength ?? 0) + 0.3)
+        var hitch = towedGear + ((vehicle.TugInfo.TowbarLength ?? 0) + 0.3)
             * new Point2d(Math.Cos(heading - 0.4), Math.Sin(heading - 0.4));
         var tugPose = new Pose2d(0, 0, heading);
         tugPose = tugPose with
         {
-            X = hitch.X + vehicle.Tug.HitchOffset * tugPose.CosTheta,
-            Y = hitch.Y + vehicle.Tug.HitchOffset * tugPose.SinTheta
+            X = hitch.X + vehicle.TugInfo.HitchOffset * tugPose.CosTheta,
+            Y = hitch.Y + vehicle.TugInfo.HitchOffset * tugPose.SinTheta
         };
 
         var state = vehicle.Couple(tugPose, aircraftPose);
@@ -99,19 +47,18 @@ public class ArticulatedVehicleTests
 
     [Theory]
     [InlineData(0, true)]
-    [InlineData(95, true)]
-    [InlineData(-95, true)]
-    [InlineData(95.1, false)]
+    [InlineData(99.9, true)]
+    [InlineData(-99.9, true)]
+    [InlineData(100.1, false)]
     [InlineData(-120, false)]
     [InlineData(370, true)]
-    public void IsWithinLimits_TowingAngle_ComparesWithTheMaxTowingAngle(
+    public void AreArticulationAnglesWithinLimits_TowingAngle_ComparesWithItsMax(
         double towingAngle,
         bool expected)
     {
-        var vehicle = Playground.Load()
-            .CreateArticulatedVehicle("front-steer-towbarless-a320");
+        var vehicle = Playground.CreateArticulatedVehicle("lektro_ap8800sda_ez");
 
-        var isWithinLimits = vehicle.IsWithinLimits(
+        var isWithinLimits = vehicle.AreArticulationAnglesWithinLimits(
             new(default, towingAngle * Degree));
 
         Assert.Equal(expected, isWithinLimits);
@@ -121,26 +68,24 @@ public class ArticulatedVehicleTests
     [InlineData(80, true)]
     [InlineData(-80, true)]
     [InlineData(80.5, false)]
-    public void IsWithinLimits_TowbarAngle_ComparesWithTheTugsMaxTowbarAngle(
+    public void AreArticulationAnglesWithinLimits_TowbarAngle_ComparesWithItsMax(
         double towbarAngle,
         bool expected)
     {
-        var vehicle = Playground.Load()
-            .CreateArticulatedVehicle("front-steer-towbar-a320");
+        var vehicle = Playground.CreateArticulatedVehicle("eagle_ett_12");
 
-        var isWithinLimits = vehicle.IsWithinLimits(
+        var isWithinLimits = vehicle.AreArticulationAnglesWithinLimits(
             new(default, 0, towbarAngle * Degree));
 
         Assert.Equal(expected, isWithinLimits);
     }
 
     [Fact]
-    public void EnforceLimits_WithinLimits_KeepsTheYawRate()
+    public void LimitYawRate_WithinLimits_KeepsTheYawRate()
     {
-        var vehicle = Playground.Load()
-            .CreateArticulatedVehicle("front-steer-towbarless-a320");
+        var vehicle = Playground.CreateArticulatedVehicle("lektro_ap8800sda_ez");
 
-        var yawRate = vehicle.EnforceLimits(default, 0.1, 1, 0.3);
+        var yawRate = vehicle.LimitYawRate(default, 0.1, 1, 0.3);
 
         Assert.Equal(0.3, yawRate);
     }
@@ -149,63 +94,66 @@ public class ArticulatedVehicleTests
     [InlineData(-2, 5, 2)]
     [InlineData(1, -5, -1)]
     [InlineData(0, 1, 0)]
-    public void EnforceLimits_AckermannTug_KeepsWithinItsMaxCurvature(
+    public void LimitYawRate_AckermannTug_KeepsWithinItsMaxCurvature(
         double speed,
         double yawRate,
         double expectedCurvatures)
     {
-        var vehicle = Playground.Load()
-            .CreateArticulatedVehicle("front-steer-towbarless-a320");
+        var vehicle = Playground.CreateArticulatedVehicle("lektro_ap8800sda_ez");
 
-        var enforced = vehicle.EnforceLimits(default, 0.1, speed, yawRate);
+        var enforced = vehicle.LimitYawRate(default, 0.1, speed, yawRate);
 
-        Assert.Equal(expectedCurvatures * vehicle.Tug.MaxCurvature, enforced);
+        Assert.Equal(expectedCurvatures * vehicle.TugInfo.MaxCurvature, enforced);
     }
 
     [Theory]
     [InlineData(1, 0)]
     [InlineData(-1, -1)]
-    public void EnforceLimits_RotatingInPlaceAtTheTowingLimit_TurnsOnlyBack(
+    public void LimitYawRate_RotatingInPlaceAtTheTowingLimit_TurnsOnlyBack(
         double yawRate,
         double expected)
     {
-        var vehicle = Playground.Load()
-            .CreateArticulatedVehicle("differential-drive-towbarless-a320");
-        var state = new ArticulatedVehicleState(default, 95 * Degree);
+        var vehicle = Playground.CreateArticulatedVehicle("mototok_twin_7500_ng");
+        var state = new ArticulatedVehicleState(
+            default,
+            vehicle.AircraftInfo.MaxTowingAngle);
 
-        var enforced = vehicle.EnforceLimits(state, 0.1, 0, yawRate);
+        var enforced = vehicle.LimitYawRate(state, 0.1, 0, yawRate);
 
         Assert.Equal(expected, enforced);
     }
 
     [Theory]
-    [InlineData("front-steer-towbarless-a320", 1, 1)]
-    [InlineData("front-steer-towbarless-a320", -1, 0)]
-    [InlineData("differential-drive-towbarless-a320", -1, 0)]
-    public void EnforceLimits_DrivingIntoTheTowingLimit_HoldsItThere(
-        string id,
+    [InlineData("lektro_ap8800sda_ez", 1, 1)]
+    [InlineData("lektro_ap8800sda_ez", -1, 0)]
+    [InlineData("mototok_twin_7500_ng", -1, 0)]
+    public void LimitYawRate_DrivingIntoTheTowingLimit_HoldsItThere(
+        string tugName,
         double speed,
         double curvatures)
     {
         // Forward at full lock, or reversing straight into a jackknife.
-        var vehicle = Playground.Load().CreateArticulatedVehicle(id);
-        var curvature = double.IsFinite(vehicle.Tug.MaxCurvature)
-            ? curvatures * vehicle.Tug.MaxCurvature
+        var vehicle = Playground.CreateArticulatedVehicle(tugName);
+        var curvature = double.IsFinite(vehicle.TugInfo.MaxCurvature)
+            ? curvatures * vehicle.TugInfo.MaxCurvature
             : curvatures;
         var state = new ArticulatedVehicleState(default, 30 * Degree);
 
         for (var stepIndex = 0; stepIndex < 2000; stepIndex++)
         {
-            var yawRate = vehicle.EnforceLimits(
+            var yawRate = vehicle.LimitYawRate(
                 state, 0.05, speed, curvature * speed);
             Assert.True(yawRate.HasValue);
             var enforced = yawRate.GetValueOrDefault();
             state = vehicle.Propagate(
                 state, 0.05, speed, enforced, enforced, enforced);
-            Assert.True(vehicle.IsWithinLimits(state));
+            Assert.True(vehicle.AreArticulationAnglesWithinLimits(state));
         }
 
-        Assert.Equal(95 * Degree, Math.Abs(state.TowingAngle), 1e-3);
+        Assert.Equal(
+            vehicle.AircraftInfo.MaxTowingAngle,
+            Math.Abs(state.TowingAngle),
+            1e-3);
     }
 
     [Fact]
@@ -214,8 +162,7 @@ public class ArticulatedVehicleTests
         // At the differential-drive tug's tightest turns the towing angle has no
         // steady value, so it sweeps past 90 degrees, where the towed gear's
         // curvature, tan of the angle over the wheelbase, has a pole.
-        var vehicle = Playground.Load()
-            .CreateArticulatedVehicle("differential-drive-towbarless-a320");
+        var vehicle = Playground.CreateArticulatedVehicle("mototok_twin_7500_ng");
 
         var states = Drive(vehicle, 12, 0.01, _ => 0.385);
 
@@ -224,18 +171,18 @@ public class ArticulatedVehicleTests
     }
 
     [Theory]
-    [InlineData("front-steer-towbarless-a320", 1)]
-    [InlineData("front-steer-towbarless-a320", -1)]
-    [InlineData("differential-drive-towbarless-a320", 1)]
-    [InlineData("differential-drive-towbarless-a320", -1)]
-    [InlineData("front-steer-towbar-a320", 1)]
-    [InlineData("front-steer-towbar-a320", -1)]
+    [InlineData("lektro_ap8800sda_ez", 1)]
+    [InlineData("lektro_ap8800sda_ez", -1)]
+    [InlineData("mototok_twin_7500_ng", 1)]
+    [InlineData("mototok_twin_7500_ng", -1)]
+    [InlineData("eagle_ett_12", 1)]
+    [InlineData("eagle_ett_12", -1)]
     public void Propagate_WavingPath_RollsEveryTowedAxleWithoutSlip(
-        string id,
+        string tugName,
         double direction)
     {
         const double Step = 0.01;
-        var vehicle = Playground.Load().CreateArticulatedVehicle(id);
+        var vehicle = Playground.CreateArticulatedVehicle(tugName);
 
         // Stopped short of a jackknife, which reversing leads to.
         var states = Drive(vehicle, 40, Step, Wave(0.25, 15), direction)
@@ -255,7 +202,7 @@ public class ArticulatedVehicleTests
                 aircraftPose.Theta,
                 new Point2d(before.X, before.Y),
                 new Point2d(after.X, after.Y))));
-            if (vehicle.TowbarLength is null)
+            if (vehicle.TugInfo.TowbarLength is null)
                 continue;
 
             maxSideSpeed = Math.Max(maxSideSpeed, Math.Abs(GetSideSpeed(
@@ -274,25 +221,26 @@ public class ArticulatedVehicleTests
     }
 
     [Theory]
-    [InlineData("front-steer-towbarless-a320")]
-    [InlineData("differential-drive-towbarless-a320")]
-    [InlineData("front-steer-towbar-a320")]
-    public void Propagate_ConstantCurvature_SettlesOnTheClosedFormRadius(string id)
+    [InlineData("lektro_ap8800sda_ez")]
+    [InlineData("mototok_twin_7500_ng")]
+    [InlineData("eagle_ett_12")]
+    public void Propagate_ConstantCurvature_SettlesOnTheClosedFormRadius(
+        string tugName)
     {
         // Each axle circles the tug's center at the root of the leading
         // radius squared, plus the hitch offset squared, minus the length
         // squared.
         const double Curvature = 0.06;
-        var vehicle = Playground.Load().CreateArticulatedVehicle(id);
+        var vehicle = Playground.CreateArticulatedVehicle(tugName);
         var radius = 1 / Curvature;
-        if (vehicle.TowbarLength is { } towbarLength)
+        if (vehicle.TugInfo.TowbarLength is { } towbarLength)
             radius = Math.Sqrt(radius * radius
-                + vehicle.Tug.HitchOffset * vehicle.Tug.HitchOffset
+                + vehicle.TugInfo.HitchOffset * vehicle.TugInfo.HitchOffset
                 - towbarLength * towbarLength);
-        var hitchOffset = vehicle.TowbarLength is null
-            ? vehicle.Tug.HitchOffset
+        var hitchOffset = vehicle.TugInfo.TowbarLength is null
+            ? vehicle.TugInfo.HitchOffset
             : 0;
-        var wheelbase = vehicle.LandingGear.Wheelbase;
+        var wheelbase = vehicle.AircraftInfo.Wheelbase;
         var expectedRadius = Math.Sqrt(radius * radius
             + hitchOffset * hitchOffset
             - wheelbase * wheelbase);
@@ -316,9 +264,8 @@ public class ArticulatedVehicleTests
         // With the hitch on the tug's base link, the aircraft is a car steered
         // at the towing angle, its curvature tan of that over the wheelbase.
         const double Step = 0.001;
-        var vehicle = Playground.Load()
-            .CreateArticulatedVehicle("differential-drive-towbarless-a320");
-        var wheelbase = vehicle.LandingGear.Wheelbase;
+        var vehicle = Playground.CreateArticulatedVehicle("mototok_twin_7500_ng");
+        var wheelbase = vehicle.AircraftInfo.Wheelbase;
 
         var states = Drive(vehicle, 40, Step, Wave(0.25, 15));
 
@@ -344,13 +291,14 @@ public class ArticulatedVehicleTests
     }
 
     [Theory]
-    [InlineData("front-steer-towbarless-a320")]
-    [InlineData("differential-drive-towbarless-a320")]
-    [InlineData("front-steer-towbar-a320")]
-    public void Propagate_ForwardThenBackAlongThePath_ReturnsToTheStart(string id)
+    [InlineData("lektro_ap8800sda_ez")]
+    [InlineData("mototok_twin_7500_ng")]
+    [InlineData("eagle_ett_12")]
+    public void Propagate_ForwardThenBackAlongThePath_ReturnsToTheStart(
+        string tugName)
     {
         const double Length = 40;
-        var vehicle = Playground.Load().CreateArticulatedVehicle(id);
+        var vehicle = Playground.CreateArticulatedVehicle(tugName);
         var curvature = Wave(0.2, 17);
 
         var end = Drive(vehicle, Length, 0.05, curvature)[^1];
@@ -369,12 +317,12 @@ public class ArticulatedVehicleTests
     }
 
     [Theory]
-    [InlineData("front-steer-towbarless-a320")]
-    [InlineData("front-steer-towbar-a320")]
+    [InlineData("lektro_ap8800sda_ez")]
+    [InlineData("eagle_ett_12")]
     public void Propagate_HalfMeterSteps_StaysWithinHalfAMillimeterOfFineSteps(
-        string id)
+        string tugName)
     {
-        var vehicle = Playground.Load().CreateArticulatedVehicle(id);
+        var vehicle = Playground.CreateArticulatedVehicle(tugName);
         var curvature = Wave(0.3, 10);
 
         var fine = vehicle.GetAircraftPose(
@@ -391,8 +339,7 @@ public class ArticulatedVehicleTests
     [Fact]
     public void Propagate_PivotAboutZeroHitchOffset_LeavesTheAircraftInPlace()
     {
-        var vehicle = Playground.Load()
-            .CreateArticulatedVehicle("differential-drive-towbarless-a320");
+        var vehicle = Playground.CreateArticulatedVehicle("mototok_twin_7500_ng");
         var state = new ArticulatedVehicleState(new Pose2d(3, -2, 0.4), 0.1);
 
         var pivoted = vehicle.Propagate(state, Math.PI / 2, 0, 1, 1, 1);
@@ -408,15 +355,14 @@ public class ArticulatedVehicleTests
     [Fact]
     public void GetAircraftPose_StraightTowbar_IsTheChainsLengthBehindTheTug()
     {
-        var vehicle = Playground.Load()
-            .CreateArticulatedVehicle("front-steer-towbar-a320");
+        var vehicle = Playground.CreateArticulatedVehicle("eagle_ett_12");
 
         var aircraftPose = vehicle.GetAircraftPose(default);
 
         Assert.Equal(
-            -(vehicle.Tug.HitchOffset
-                + vehicle.TowbarLength!.Value
-                + vehicle.LandingGear.Wheelbase),
+            -(vehicle.TugInfo.HitchOffset
+                + vehicle.TugInfo.TowbarLength!.Value
+                + vehicle.AircraftInfo.Wheelbase),
             aircraftPose.X,
             1e-12);
         Assert.Equal(0, aircraftPose.Y, 1e-12);
@@ -459,5 +405,5 @@ public class ArticulatedVehicleTests
         ArticulatedVehicle vehicle,
         ArticulatedVehicleState state)
         => vehicle.GetAircraftPose(state)
-            .TransformPoint(new(vehicle.LandingGear.Wheelbase, 0));
+            .TransformPoint(new(vehicle.AircraftInfo.Wheelbase, 0));
 }

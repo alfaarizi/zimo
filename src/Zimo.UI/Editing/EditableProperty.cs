@@ -27,10 +27,6 @@ internal sealed class EditableProperty
         _property = property;
         Type = type;
 
-        // A nullable is one value, though its constructor sets its Value.
-        if (Nullable.GetUnderlyingType(type) is not null)
-            return;
-
         foreach (var constructor in type.GetConstructors())
         {
             var properties = constructor
@@ -93,9 +89,7 @@ internal sealed class EditableProperty
     public object Shift(object value, object before, object after)
         => Equals(before, after) ? value : after switch
         {
-            double afterDouble
-                when value is double valueDouble && before is double beforeDouble
-                => valueDouble + (afterDouble - beforeDouble),
+            double afterDouble => (double)value + (afterDouble - (double)before),
             int afterInt => (int)value + (afterInt - (int)before),
             Pose2d afterPose => ((Pose2d)value).MoveWith((Pose2d)before, afterPose),
             _ when _constructor is null => after,

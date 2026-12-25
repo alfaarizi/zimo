@@ -1,0 +1,10 @@
+<robot name="piper_pa_23_250">
+  <link name="base_link">
+    <visual>
+      <origin xyz="-1.204 -0.005 0"/>
+      <geometry>
+        <mesh filename="ni:///sha-256;WewRHUrQAusyJcyudGnF24nE15Qu14FPiLvA1qJnRIM"/>
+      </geometry>
+    </visual>
+  </link>
+</robot>

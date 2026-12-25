@@ -1,0 +1,4 @@
+/**:
+  ros__parameters:
+    motion_model: DifferentialDrive
+    hitch_offset: 0.0

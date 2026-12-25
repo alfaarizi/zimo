@@ -24,8 +24,8 @@
 
   <ItemGroup>
     <None
-      Include="..\..\src\Zimo.UI\Towing\kinematics-playground.json"
-      Link="kinematics-playground.json"
+      Include="..\..\vehicles\**\*.yaml;..\..\vehicles\**\*.urdf"
+      LinkBase="vehicles"
       CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

@@ -1,0 +1,4 @@
+/**:
+  ros__parameters:
+    wheel_base: 9.87
+    max_towing_angle: 1.7453

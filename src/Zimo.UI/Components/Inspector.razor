@@ -1,5 +1,4 @@
 @using System.Globalization
-@using System.Text.RegularExpressions
 @using Zimo.UI.Editing
 @using Zimo.UI.Selection
 @using Zimo.Visualization
@@ -19,18 +18,8 @@
             [.. ids.Select(id => (object)Scene[id])])
         @if (Scene.CanAddCollider(ids))
         {
-            <button type="button"
-                    class="action"
-                    @onclick="() => AddParts(Scene.AddColliders)">
+            <button type="button" class="action" @onclick="AddColliders">
                 Add Collider
-            </button>
-        }
-        @if (Scene.CanAddLandingGear(ids))
-        {
-            <button type="button"
-                    class="action"
-                    @onclick="() => AddParts(Scene.AddLandingGear)">
-                Add Landing Gear
             </button>
         }
     </section>
@@ -42,8 +31,8 @@
     // How each type of value but enums is read. Colors are 0xRRGGBB.
     private static readonly Dictionary<Type, Func<string, object?>> Parsers = new()
     {
-        [typeof(double)] = ParseDouble,
-        [typeof(double?)] = ParseDouble,
+        [typeof(double)] = text => double.TryParse(
+            text, NumberStyles.Float, Invariant, out var value) ? value : null,
         [typeof(int)] = text => int.TryParse(
             text, NumberStyles.Float, Invariant, out var value) ? value : null,
         [typeof(uint)] = text => uint.TryParse(
@@ -52,9 +41,6 @@
             Invariant,
             out var value) ? value : null
     };
-
-    // Between a name's words, where a long name may wrap.
-    private static readonly Regex CamelCaseWordStart = new("(?<=[a-z])(?=[A-Z])");
 
     [Parameter, EditorRequired]
     public Scene Scene { get; set; } = null!;
@@ -102,14 +88,10 @@
 
         // Whether an owner has a property. A model draws in place of its box, so
         // without the box's fill, and a mesh in its own colors. What a model
-        // draws is set by Add Collider and Add Landing Gear. Only landing gear
-        // has a towing angle.
+        // draws is set by Add Collider.
         static bool HasProperty(object owner, EditableProperty property)
             => owner switch
             {
-                BoxPrimitive box
-                    => property.Name != nameof(BoxPrimitive.MaxTowingAngle)
-                        || box.Style.Display == ModelDisplayMode.LandingGear,
                 VisualStyle style => property.Name switch
                 {
                     nameof(VisualStyle.Color) => style is not
@@ -129,16 +111,15 @@
         EditableProperty property,
         IEnumerable<object> values)
     {
-        // The value that they all have, if they agree, which may be null.
-        var distinctValues = values.Distinct().Take(2).ToList();
-        var value = distinctValues is [var sharedValue] ? sharedValue : null;
+        // The value that they all have, if they agree.
+        var value = values.Distinct().Take(2).ToList() is [var sharedValue]
+            ? sharedValue
+            : null;
         var ariaInvalid
             = _invalidInput == (property, Selection.Version) ? "true" : null;
 
         return @<label>
-            <span>
-                @((MarkupString)CamelCaseWordStart.Replace(property.Name, "<wbr>"))
-            </span>
+            <span>@property.Name</span>
             @if (property.Type.IsEnum)
             {
                 <select value="@(Format(value) ?? "")"
@@ -169,7 +150,7 @@
                 <input type="number"
                        step="any"
                        value="@Format(value)"
-                       placeholder="@(distinctValues.Count > 1 ? "Mixed" : null)"
+                       placeholder="@(value is null ? "Mixed" : null)"
                        aria-invalid="@ariaInvalid"
                        @oninput="e => Edit(property, e)"
                        @onchange="() => _commitCount++" />
@@ -186,16 +167,11 @@
         };
     }
 
-    private static object? ParseDouble(string text)
-        => double.TryParse(text, NumberStyles.Float, Invariant, out var value)
-            ? value
-            : null;
-
-    // Selects the new parts, the first active.
-    private Task AddParts(Func<IEnumerable<string>, string[]> addParts)
+    // Selects the new colliders' prisms, the first active.
+    private Task AddColliders()
     {
         string[] ids = [];
-        History.Record(() => ids = addParts(Selection.SelectedIds));
+        History.Record(() => ids = Scene.AddColliders(Selection.SelectedIds));
         Selection.Select(ids, SelectionOperation.Replace, ids[0]);
         return SceneChanged.InvokeAsync();
     }

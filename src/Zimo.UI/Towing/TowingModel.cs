@@ -1,5 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
-using Zimo.Assets;
 using Zimo.Core.Geometry;
 using Zimo.Core.Numerics;
 using Zimo.Planning.Vehicles;
@@ -8,25 +8,21 @@ using Zimo.Visualization.Primitives;
 
 namespace Zimo.UI.Towing;
 
+using AircraftDescription = VehicleDescription<AircraftInfo>;
 using Coupling = (
-    BoxPrimitive LandingGearPart,
+    string AircraftId,
     ArticulatedVehicle Vehicle,
     ArticulatedVehicleState State);
 using DrivenVehicle = (
     DriveHandle Handle,
     Func<double, double, IEnumerable<BoxPrimitive>> Move);
-using ModelLandingGear = (LandingGear LandingGear, Point2d Center);
+using TugDescription = VehicleDescription<TugInfo>;
 
-/// <summary>
-/// The landing gear of each model, by url, the tugs coupled to it, and the
-/// driving of tugs and aircraft: an object drawing a tug's model couples to the
-/// nearest towed gear that its hitch, or its towbar's far end, comes near.
-/// </summary>
+/// <summary>Manages tug coupling and vehicle motion in the scene.</summary>
 /// <remarks>
-/// The poses of the tugs and the aircraft are the state, and each coupling and
-/// its hitch angles follow from them, as Unreal attaches to sockets and
-/// Gazebo's detachable joints attach within reach. Pulling a tug away
-/// decouples it.
+/// Model URLs identify vehicles. The current poses determine couplings and
+/// articulation angles. Moving a tug beyond capture range releases it. Based on
+/// Unreal sockets and Gazebo detachable joints.
 /// </remarks>
 public sealed class TowingModel
 {
@@ -36,10 +32,6 @@ public sealed class TowingModel
     // Rounding, in meters and radians, so recoupling a coupled tug changes
     // nothing.
     private const double PoseTolerance = 1e-9;
-
-    // The widest towing angle, for landing gear whose max is not set, as
-    // coupling does not check limits.
-    private const double UnsetMaxTowingAngle = 180;
 
     // An aircraft's drive handle's length, in meters, about a coupled Mototok
     // TWIN 7500's.
@@ -62,23 +54,36 @@ public sealed class TowingModel
     private static readonly VisualStyle ExceededTowbarStyle
         = TowbarStyle with { Color = 0xc45348 };
 
-    private readonly Dictionary<string, ModelLandingGear> _models
+    // An object drawing one of these models is that vehicle, as its url names
+    // the model's content.
+    private readonly Dictionary<string, TugDescription> _tugDescriptionsByUrl
+        = LoadDescriptions(
+            VehicleDescriptionLoader.LoadTugDescription,
+            "lektro_ap8800sda_ez",
+            "mototok_twin_7500_ng",
+            "eagle_ett_12");
+    private readonly Dictionary<string, AircraftDescription>
+        _aircraftDescriptionsByUrl
+        = LoadDescriptions(
+            VehicleDescriptionLoader.LoadAircraftDescription,
+            "cessna_172",
+            "dassault_falcon_7x",
+            "pilatus_pc_24",
+            "piper_pa_23_250");
+
+    private readonly Dictionary<string, Point2d> _boundsCentersByUrl
         = new(StringComparer.Ordinal);
 
-    /// <summary>Incremented when a model's landing gear is set.</summary>
+    /// <summary>Incremented when a model's bounds center is set.</summary>
     public long Version { get; private set; }
 
     /// <summary>
-    /// Sets the landing gear, if any, of the model at <paramref name="url"/>,
-    /// in the model's frame, and the point of that frame drawn at its box's
-    /// center.
+    /// Sets the point of the frame of the model at <paramref name="url"/> that
+    /// is drawn at its box's center, the frame's origin until set.
     /// </summary>
-    public void SetLandingGear(string url, LandingGear? landingGear, Point2d center)
+    public void SetBoundsCenter(string url, Point2d boundsCenter)
     {
-        if (landingGear is { } gear)
-            _models[url] = (gear, center);
-        else
-            _models.Remove(url);
+        _boundsCentersByUrl[url] = boundsCenter;
         Version++;
     }
 
@@ -89,19 +94,22 @@ public sealed class TowingModel
     public void CoupleTugs(Scene scene)
     {
         List<BoxPrimitive> boxes = [];
-        foreach (var (box, tug, coupling) in FindTugs(scene))
+        foreach (var (box, description, tugPose, coupling) in FindTugs(scene))
         {
-            var tugPose = GetFramePose(box, tug.ModelCenter);
-            var towbarAngle = 0.0;
+            var (placedPose, towbarAngle) = (tugPose, 0.0);
             if (coupling is { State: var state })
             {
-                (tugPose, towbarAngle) = (state.TugPose, state.TowbarAngle);
-                AddIfChanged(PlaceTug(box, tug, tugPose));
+                (placedPose, towbarAngle) = (state.TugPose, state.TowbarAngle);
+                AddIfChanged(PlaceTug(box, description, placedPose));
             }
             // Trailing straight behind while decoupled.
-            if (tug.TowbarLength is { } towbarLength)
+            if (description.Info.TowbarLength is { } towbarLength)
                 AddIfChanged(PlaceTowbar(
-                    box.Id, tug.Info, tugPose, towbarAngle, towbarLength));
+                    box.Id,
+                    description.Info,
+                    placedPose,
+                    towbarAngle,
+                    towbarLength));
         }
         scene.SetBoxes(CollectionsMarshal.AsSpan(boxes));
 
@@ -128,30 +136,6 @@ public sealed class TowingModel
     }
 
     /// <summary>
-    /// Finds, by the id of each landing gear part that a tug is coupled to,
-    /// what its wedge draws of that tug.
-    /// </summary>
-    public Dictionary<string, TowingShapes> FindTowingShapes(Scene scene)
-    {
-        Dictionary<string, TowingShapes> shapesById = new(StringComparer.Ordinal);
-        foreach (var (_, _, coupling) in FindTugs(scene))
-        {
-            if (coupling is not
-                {
-                    LandingGearPart: var landingGearPart,
-                    State: var state
-                })
-                continue;
-
-            var towingAngle = double.RadiansToDegrees(state.TowingAngle);
-            shapesById[landingGearPart.Id] = new(
-                towingAngle,
-                Math.Abs(towingAngle) > landingGearPart.MaxTowingAngle);
-        }
-        return shapesById;
-    }
-
-    /// <summary>
     /// Gets the drive handle of the vehicle of the object at
     /// <paramref name="id"/>, if any: the tug it is, or for an aircraft, the
     /// tug coupled to it, else the aircraft.
@@ -174,7 +158,7 @@ public sealed class TowingModel
     /// alone rolls about its main gear as its towed gear rolls along the
     /// handle, at a towing angle. A target swung past the handle's range
     /// turns it no further and drives nothing, and one behind it only pushes.
-    /// A coupled tug holds a hitch angle at its limit, steering as little as
+    /// A coupled tug holds an articulation angle at its limit, steering as little as
     /// needed within its own, as a driver would, and from past one, where the
     /// gizmo can leave it, moves no further past.
     /// </remarks>
@@ -205,23 +189,27 @@ public sealed class TowingModel
             scene.SetBoxes([.. move(angle, pull)]);
     }
 
-    // The pose of the frame whose point center sits at the box's center, its
-    // axes along the box's.
-    private static Pose2d GetFramePose(BoxPrimitive box, Point2d center)
-        => box.Box.Pose.TransformPose(new(-center.X, -center.Y, 0));
-
-    // A tug's box with its base link at the pose, built from its angle, as
-    // storage reads it back.
-    private static BoxPrimitive PlaceTug(BoxPrimitive box, Tug tug, Pose2d tugPose)
+    // The descriptions of the vehicles' packages, embedded in this assembly, by
+    // their models' urls.
+    private static Dictionary<string, VehicleDescription<TInfo>>
+        LoadDescriptions<TInfo>(
+            Func<string, string, VehicleDescription<TInfo>> load,
+            params string[] vehicleNames)
     {
-        var (x, y) = tugPose.TransformPoint(tug.ModelCenter);
-        return box with
+        return vehicleNames
+            .Select(name => load(
+                ReadResource($"{name}_description/vehicle_info.param.yaml"),
+                ReadResource($"{name}_description/vehicle.urdf")))
+            .ToDictionary(
+                description => description.VisualMeshFilename,
+                StringComparer.Ordinal);
+
+        static string ReadResource(string name)
         {
-            Box = new(
-                new(x, y, tugPose.Theta),
-                box.Box.HalfLength,
-                box.Box.HalfWidth)
-        };
+            using var reader = new StreamReader(
+                typeof(TowingModel).Assembly.GetManifestResourceStream(name)!);
+            return reader.ReadToEnd();
+        }
     }
 
     // A tug's towbar part, from its hitch at the towbar angle, red past the
@@ -232,24 +220,15 @@ public sealed class TowingModel
         Pose2d tugPose,
         double towbarAngle,
         double towbarLength)
-    {
-        var heading = tugPose.Theta - towbarAngle;
-        var (sin, cos) = Math.SinCos(heading);
-        var hitch = tugPose.TransformPoint(new(-info.HitchOffset, 0));
-        var halfLength = towbarLength / 2;
-        return new(
+        => new(
             GetTowbarId(tugId),
             new(
-                new(
-                    hitch.X - halfLength * cos,
-                    hitch.Y - halfLength * sin,
-                    heading),
-                halfLength,
+                info.GetTowbarPose(tugPose, towbarAngle),
+                towbarLength / 2,
                 TowbarWidth / 2),
-            Math.Abs(double.RadiansToDegrees(towbarAngle)) > info.MaxTowbarAngle
-                ? ExceededTowbarStyle
-                : TowbarStyle);
-    }
+            info.IsTowbarAngleWithinLimits(towbarAngle)
+                ? TowbarStyle
+                : ExceededTowbarStyle);
 
     // The id of a tug's towbar part.
     private static string GetTowbarId(string tugId) => $"{tugId}/{TowbarPath}";
@@ -270,16 +249,17 @@ public sealed class TowingModel
                     / MaxDriveStep),
             1);
         var step = 1.0 / stepCount;
-        var isWithinLimits = vehicle.IsWithinLimits(state);
+        var isWithinLimits = vehicle.AreArticulationAnglesWithinLimits(state);
         for (var stepIndex = 0; stepIndex < stepCount; stepIndex++)
         {
-            if (vehicle.EnforceLimits(state, step, travel, turn)
+            if (vehicle.LimitYawRate(state, step, travel, turn)
                 is not { } yawRate)
                 break;
 
             var nextState = vehicle.Propagate(
                 state, step, travel, yawRate, yawRate, yawRate);
-            var isNextWithinLimits = vehicle.IsWithinLimits(nextState);
+            var isNextWithinLimits
+                = vehicle.AreArticulationAnglesWithinLimits(nextState);
             if (isWithinLimits && !isNextWithinLimits)
                 break;
             (state, isWithinLimits) = (nextState, isNextWithinLimits);
@@ -304,55 +284,46 @@ public sealed class TowingModel
                     box.Box.HalfWidth)
             });
 
-    // The aircraft of a landing gear part: its parent, or itself at the top.
-    private static string GetAircraftId(BoxPrimitive landingGearPart)
-        => ScenePath.GetParent(landingGearPart.Id) is { Length: > 0 } parentId
-            ? parentId
-            : landingGearPart.Id;
-
-    // Each object drawing a tug's model, its tug, and its coupling, if any, to
-    // the nearest towed gear that its hitch, or its towbar's far end, is near:
-    // where the towbar pivots to, as its part lies, or straight behind, as it
-    // trails while decoupled. A tug's own landing gear couples nothing.
-    private IEnumerable<(BoxPrimitive Box, Tug Tug, Coupling? Coupling)> FindTugs(
-        Scene scene)
+    // Each object drawing a tug's model, its description and pose, and its
+    // coupling, if any, to the nearest towed gear that its hitch, or its
+    // towbar's far end, is near. That end lies where its part does, or straight
+    // behind, as it trails while decoupled.
+    private IEnumerable<(
+        BoxPrimitive Box,
+        TugDescription Description,
+        Pose2d TugPose,
+        Coupling? Coupling)> FindTugs(Scene scene)
     {
         foreach (var box in scene.Boxes)
         {
-            if (box.Style is not { Model: { } url, Display: ModelDisplayMode.Mesh }
-                || !VehicleLibrary.Tugs.TryGetValue(
-                    url.OriginalString,
-                    out var tug))
+            if (!TryGetVehicle(
+                box,
+                _tugDescriptionsByUrl,
+                out var description,
+                out var tugPose))
                 continue;
 
-            var tugPose = GetFramePose(box, tug.ModelCenter);
-            var hitch = tugPose.TransformPoint(new(-tug.Info.HitchOffset, 0));
-            var (couplingPoint, straightCouplingPoint) = (hitch, hitch);
-            if (tug.TowbarLength is { } towbarLength)
-            {
-                straightCouplingPoint = GetTowbarEnd(tugPose.Theta);
-                couplingPoint = scene.TryGetBox(GetTowbarId(box.Id), out var towbar)
-                    ? GetTowbarEnd(towbar.Box.Pose.Theta)
+            var info = description.Info;
+            var straightCouplingPoint = info.GetCouplingPoint(tugPose, 0);
+            var couplingPoint
+                = scene.TryGetBox(GetTowbarId(box.Id), out var towbar)
+                    ? info.GetCouplingPoint(
+                        tugPose,
+                        tugPose.Theta - towbar.Box.Pose.Theta)
                     : straightCouplingPoint;
-
-                Point2d GetTowbarEnd(double heading)
-                {
-                    var (sin, cos) = Math.SinCos(heading);
-                    return hitch - towbarLength * new Point2d(cos, sin);
-                }
-            }
             Coupling? coupling = null;
             var nearestDistance = CaptureDistance;
-            foreach (var landingGearPart in scene.Boxes)
+            foreach (var aircraftBox in scene.Boxes)
             {
-                if (!TryGetLandingGear(
-                    landingGearPart,
-                    out var landingGear,
-                    out var modelPose))
+                if (!TryGetVehicle(
+                    aircraftBox,
+                    _aircraftDescriptionsByUrl,
+                    out var aircraftDescription,
+                    out var aircraftPose))
                     continue;
 
-                var towedGear = modelPose.TransformPoint(
-                    landingGear.TowedGearCenter);
+                var towedGear
+                    = aircraftDescription.Info.GetCouplingPoint(aircraftPose);
                 var distance = Math.Min(
                     Point2d.Distance(couplingPoint, towedGear),
                     Point2d.Distance(straightCouplingPoint, towedGear));
@@ -360,41 +331,52 @@ public sealed class TowingModel
                     continue;
 
                 nearestDistance = distance;
-                var vehicle = new ArticulatedVehicle(
-                    tug.Info,
-                    landingGear,
-                    landingGearPart.MaxTowingAngle ?? UnsetMaxTowingAngle,
-                    tug.TowbarLength);
-                var aircraftPose = modelPose.TransformPose(landingGear.Pose);
+                var vehicle = new ArticulatedVehicle(info, aircraftDescription.Info);
                 coupling = (
-                    landingGearPart,
+                    aircraftBox.Id,
                     vehicle,
                     vehicle.Couple(tugPose, aircraftPose));
             }
-            yield return (box, tug, coupling);
+            yield return (box, description, tugPose, coupling);
         }
     }
 
-    // The landing gear of a landing gear part and its model's pose, once the
-    // model's landing gear is set. A tug's own landing gear has none.
-    private bool TryGetLandingGear(
-        BoxPrimitive part,
-        out LandingGear landingGear,
-        out Pose2d modelPose)
+    // The description and base link pose of the vehicle whose model the box
+    // draws, if any. A part of its collider is not the vehicle.
+    private bool TryGetVehicle<TInfo>(
+        BoxPrimitive box,
+        Dictionary<string, VehicleDescription<TInfo>> descriptionsByUrl,
+        [NotNullWhen(true)] out VehicleDescription<TInfo>? description,
+        out Pose2d vehiclePose)
     {
-        (landingGear, modelPose) = (default, default);
-        if (part.Style is not
-            {
-                Model: { } url,
-                Display: ModelDisplayMode.LandingGear
-            }
-            || VehicleLibrary.Tugs.ContainsKey(url.OriginalString)
-            || !_models.TryGetValue(url.OriginalString, out var model))
+        (description, vehiclePose) = (null, default);
+        if (box.Style is not { Model: { } url, Display: ModelDisplayMode.Mesh }
+            || !descriptionsByUrl.TryGetValue(url.OriginalString, out description))
             return false;
 
-        landingGear = model.LandingGear;
-        modelPose = GetFramePose(part, model.Center);
+        var (x, y) = _boundsCentersByUrl.GetValueOrDefault(url.OriginalString);
+        vehiclePose = description.GetVehiclePose(
+            box.Box.Pose.TransformPose(new(-x, -y, 0)));
         return true;
+    }
+
+    // A tug's box with its base link at the pose, built from its angle, as
+    // storage reads it back.
+    private BoxPrimitive PlaceTug(
+        BoxPrimitive box,
+        TugDescription description,
+        Pose2d tugPose)
+    {
+        var modelPose = tugPose.TransformPose(description.VisualMeshOrigin);
+        var (x, y) = modelPose.TransformPoint(
+            _boundsCentersByUrl.GetValueOrDefault(description.VisualMeshFilename));
+        return box with
+        {
+            Box = new(
+                new(x, y, modelPose.Theta),
+                box.Box.HalfLength,
+                box.Box.HalfWidth)
+        };
     }
 
     // The vehicle of the object at id: a tug, with the aircraft coupled to it,
@@ -407,56 +389,50 @@ public sealed class TowingModel
         string id,
         out DrivenVehicle drivenVehicle)
     {
-        foreach (var (box, tug, coupling) in FindTugs(scene))
+        foreach (var (box, description, tugPose, coupling) in FindTugs(scene))
         {
-            var landingGearId = coupling?.LandingGearPart.Id;
-            if (box.Id != id
-                && landingGearId != id
-                && (landingGearId is null
-                    || ScenePath.GetParent(landingGearId) != id))
+            if (box.Id != id && coupling?.AircraftId != id)
                 continue;
 
-            var tugPose = GetFramePose(box, tug.ModelCenter);
-            var info = tug.Info;
-            var towbarLength = tug.TowbarLength ?? 0;
-            // From where it holds the towed gear, or would: its towbar's far
-            // end, if any, or its hitch.
-            var (x, y) = tugPose
-                .TransformPose(
-                    new(-info.HitchOffset, 0, -(coupling?.State.TowbarAngle ?? 0)))
-                .TransformPoint(new(-towbarLength, 0));
+            var info = description.Info;
+            // From where it holds the towed gear, or would.
+            var (x, y) = info.GetCouplingPoint(
+                tugPose,
+                coupling?.State.TowbarAngle ?? 0);
             var tugLength = 2 * box.Box.HalfLength;
-            var length = DriveHandleToTugLengthRatio * tugLength + towbarLength;
+            var length = DriveHandleToTugLengthRatio * tugLength
+                + (info.TowbarLength ?? 0);
             var isAckermann = info.MotionModel == MotionModel.Ackermann;
             // A differential-drive tug rotates in place, any way, or while
-            // coupled, as far as the hitch angle that it turns stays within
-            // its limit.
+            // coupled, as far as the articulation angle that it turns stays
+            // within its limit.
             var (minAngle, maxAngle) = isAckermann
                 ? (-info.MaxSteerAngle, info.MaxSteerAngle)
-                : (-180.0, 180.0);
+                : (-Math.PI, Math.PI);
             if (!isAckermann
                 && coupling is
                 {
-                    Vehicle: var coupledVehicle,
+                    Vehicle.AircraftInfo.MaxTowingAngle: var maxTowingAngle,
                     State: var coupledState
                 })
             {
-                var (hitchAngle, maxHitchAngle)
+                var (articulationAngle, maxArticulationAngle)
                     = info.MaxTowbarAngle is { } maxTowbarAngle
                         ? (coupledState.TowbarAngle, maxTowbarAngle)
-                        : (coupledState.TowingAngle, coupledVehicle.MaxTowingAngle);
-                var degrees = double.RadiansToDegrees(
-                    Math.IEEERemainder(hitchAngle, Math.Tau));
+                        : (coupledState.TowingAngle, maxTowingAngle);
+                articulationAngle = Pose2d.NormalizeAngle(articulationAngle);
                 (minAngle, maxAngle) = (
-                    Math.Clamp(-maxHitchAngle - degrees, -180, 0),
-                    Math.Clamp(maxHitchAngle - degrees, 0, 180));
+                    Math.Clamp(
+                        -maxArticulationAngle - articulationAngle, -Math.PI, 0),
+                    Math.Clamp(
+                        maxArticulationAngle - articulationAngle, 0, Math.PI));
             }
             drivenVehicle = (
                 new(
                     new(x, y, tugPose.Theta),
                     length,
-                    minAngle,
-                    maxAngle,
+                    double.RadiansToDegrees(minAngle),
+                    double.RadiansToDegrees(maxAngle),
                     !isAckermann),
                 Move);
             return true;
@@ -467,11 +443,11 @@ public sealed class TowingModel
             IEnumerable<BoxPrimitive> Move(double angle, double pull)
             {
                 var (rotation, turn) = isAckermann
-                    ? (0.0, pull * Math.Tan(angle) / info.Wheelbase)
+                    ? (0.0, pull * info.ComputeCurvature(angle))
                     : (angle, 0.0);
                 if (coupling is not
                     {
-                        LandingGearPart: var landingGearPart,
+                        AircraftId: var aircraftId,
                         Vehicle: var vehicle,
                         State: var state
                     })
@@ -491,7 +467,7 @@ public sealed class TowingModel
                     .. MoveTug(state.TugPose, state.TowbarAngle),
                     .. MoveSubtree(
                         scene,
-                        GetAircraftId(landingGearPart),
+                        aircraftId,
                         aircraftPose,
                         vehicle.GetAircraftPose(state))
                 ];
@@ -502,8 +478,8 @@ public sealed class TowingModel
             IEnumerable<BoxPrimitive> MoveTug(Pose2d movedPose, double towbarAngle)
                 => MoveSubtree(scene, box.Id, tugPose, movedPose).Select(part =>
                     part.Id == box.Id
-                        ? PlaceTug(box, tug, movedPose)
-                        : tug.TowbarLength is { } towbarLength
+                        ? PlaceTug(box, description, movedPose)
+                        : info.TowbarLength is { } towbarLength
                             && part.Id == GetTowbarId(box.Id)
                             ? PlaceTowbar(
                                 box.Id,
@@ -514,18 +490,19 @@ public sealed class TowingModel
                             : part);
         }
 
-        foreach (var part in scene.Boxes)
+        if (scene.TryGetBox(id, out var aircraftBox)
+            && TryGetVehicle(
+                aircraftBox,
+                _aircraftDescriptionsByUrl,
+                out var aircraftDescription,
+                out var aircraftPose))
         {
-            if ((part.Id != id && ScenePath.GetParent(part.Id) != id)
-                || !TryGetLandingGear(part, out var landingGear, out var modelPose))
-                continue;
-
-            var aircraftPose = modelPose.TransformPose(landingGear.Pose);
-            var wheelbase = landingGear.Wheelbase;
-            var maxTowingAngle = part.MaxTowingAngle ?? UnsetMaxTowingAngle;
+            var info = aircraftDescription.Info;
+            var maxTowingAngle = double.RadiansToDegrees(info.MaxTowingAngle);
+            var (x, y) = info.GetCouplingPoint(aircraftPose);
             drivenVehicle = (
                 new(
-                    aircraftPose.TransformPose(new(wheelbase, 0, 0)),
+                    new(x, y, aircraftPose.Theta),
                     AircraftDriveHandleLength,
                     -maxTowingAngle,
                     maxTowingAngle,
@@ -534,11 +511,11 @@ public sealed class TowingModel
                 // model's leading unit.
                 (angle, pull) => MoveSubtree(
                     scene,
-                    GetAircraftId(part),
+                    id,
                     aircraftPose,
                     aircraftPose.MoveAlongArc(
                         pull * Math.Cos(angle),
-                        pull * Math.Sin(angle) / wheelbase)));
+                        pull * Math.Sin(angle) / info.Wheelbase)));
             return true;
         }
 

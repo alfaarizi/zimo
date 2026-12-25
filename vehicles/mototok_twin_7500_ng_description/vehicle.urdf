@@ -1,0 +1,10 @@
+<robot name="mototok_twin_7500_ng">
+  <link name="base_link">
+    <visual>
+      <origin xyz="0.895 0 0"/>
+      <geometry>
+        <mesh filename="ni:///sha-256;dFrO74l9oc1Uxfjdh9KL51ClVkhkeoZtuVYMEGBl5XA"/>
+      </geometry>
+    </visual>
+  </link>
+</robot>

@@ -15,11 +15,5 @@ public enum ModelDisplayMode
     /// The circles of the collider's tree, each the minimum enclosing circle of
     /// a node's prisms.
     /// </summary>
-    BoundingCircles = 2,
-
-    /// <summary>
-    /// The landing gear on the ground, its track across the main gear, its
-    /// wheelbase to the towed gear and how far a tug may turn that gear.
-    /// </summary>
-    LandingGear = 5
+    BoundingCircles = 2
 }

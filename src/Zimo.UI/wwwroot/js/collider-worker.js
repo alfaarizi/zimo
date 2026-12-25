@@ -18,11 +18,8 @@ self.addEventListener('message', async (
 
     try {
         const { ColliderWorker } = (await startRuntime()).Zimo.UI.Collisions;
-        const landingGear = ColliderWorker.DetectLandingGear(positions);
         const prisms = ColliderWorker.DecomposeMesh(positions, indices);
-        self.postMessage(
-            { id, prisms, landingGear },
-            [prisms.buffer, landingGear.buffer]);
+        self.postMessage({ id, prisms }, [prisms.buffer]);
     } catch (error) {
         self.postMessage({ id, error: String(error) });
     }

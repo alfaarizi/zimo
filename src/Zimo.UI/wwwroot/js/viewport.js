@@ -1,5 +1,6 @@
 import * as THREE from './three.js';
 import {
+    CSS2DObject,
     CSS2DRenderer,
     LineSegments2,
     OrbitControls,
@@ -9,11 +10,8 @@ import {
     buildCollider,
     colorColliderPart,
     createColliderPart,
-    createLabel,
     disposeColliderPart,
-    disposeColliderShapes,
-    setMaxTowingAngle,
-    setTowing
+    disposeColliderShapes
 } from './colliders.js';
 import { createDriveHandle } from './drive-handle.js';
 import { createGizmo } from './gizmo.js';
@@ -67,6 +65,13 @@ export function initialize(host, dotNetHelper) {
 }
 
 function createViewport() {
+    function createLabel(text) {
+        const element = document.createElement('div');
+        element.className = 'label';
+        element.textContent = text;
+        return new CSS2DObject(element);
+    }
+
     function createBoxMaterial(isWireframe) {
         const material = isWireframe
             ? new THREE.LineBasicMaterial()
@@ -192,9 +197,6 @@ function createViewport() {
     const collidersByUrl = new Map();
     // By the id of each object that draws prisms, those colliding, by index.
     let collidingIndicesById = {};
-    // By the id of each landing gear part that couples a tug, what its wedge
-    // draws of it.
-    let towingById = {};
     const drawOrder = [];
     const selectionOutlines = [];
     const pick = createPicker(camera, canvas);
@@ -378,21 +380,20 @@ function createViewport() {
                 const loading = readCollider(url)
                     .catch(error =>
                         console.warn('Failed to read a collider.', error))
-                    .then(async storedCollider => {
-                        if (storedCollider)
-                            return storedCollider;
+                    .then(async storedPrisms => {
+                        if (storedPrisms)
+                            return storedPrisms;
 
                         const { positions, indices } = asset.extractMesh();
-                        const collider = await buildCollider(positions, indices);
-                        storeCollider(url, collider);
-                        return collider;
+                        const prisms = await buildCollider(positions, indices);
+                        storeCollider(url, prisms);
+                        return prisms;
                     })
-                    .then(({ prisms, landingGear }) =>
+                    .then(prisms =>
                         dotNetHelper.invokeMethodAsync(
                             'SetModelCollider',
                             url,
                             new Uint8Array(prisms.buffer),
-                            new Uint8Array(landingGear.buffer),
                             { x, y }))
                     .then(JSON.parse);
                 // So that it computes again when next asked.
@@ -422,12 +423,9 @@ function createViewport() {
                 if (!model.visible)
                     return;
 
-                if (isCollider) {
+                if (isCollider)
                     colorColliderPart(
                         model, material.color, collidingIndicesById[name]);
-                    setMaxTowingAngle(model, userData.maxTowingAngle);
-                    setTowing(model, towingById[name]);
-                }
 
                 const scaleX = 1 / (2 * box.halfLength);
                 const scaleY = 1 / (2 * box.halfWidth);
@@ -496,7 +494,7 @@ function createViewport() {
         const boxes = JSON.parse(json)
             .sort((first, second) => first.style.zIndex - second.style.zIndex);
 
-        for (const { id, box, style, maxTowingAngle } of boxes) {
+        for (const { id, box, style } of boxes) {
             const isWireframe = style.fillMode === 'Wireframe';
             let object = objectsById.get(id);
 
@@ -535,7 +533,6 @@ function createViewport() {
             object.material.color.setHex(style.color);
             object.renderOrder = drawOrder.length;
             object.userData.box = box;
-            object.userData.maxTowingAngle = maxTowingAngle;
             object.userData.revision = boxesRevision;
             setModel(object, style.model, style.display);
             drawOrder.push(object);
@@ -596,15 +593,6 @@ function createViewport() {
             if (userData.model && userData.display === 'Prisms')
                 colorColliderPart(
                     userData.model, material.color, collidingIndicesById[name]);
-        }
-        requestRender();
-    }
-
-    function setTowingShapes(json) {
-        towingById = JSON.parse(json);
-        for (const { name, userData } of objectsById.values()) {
-            if (userData.model && userData.display === 'LandingGear')
-                setTowing(userData.model, towingById[name]);
         }
         requestRender();
     }
@@ -778,7 +766,6 @@ function createViewport() {
             setSelection,
             setVisibility,
             setCollisions,
-            setTowingShapes,
             setTool,
             setDriveHandle,
             drawWhenLoaded,

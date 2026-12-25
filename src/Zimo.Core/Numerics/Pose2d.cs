@@ -45,6 +45,14 @@ public readonly record struct Pose2d
         CosTheta = cosTheta;
     }
 
+    /// <summary>Normalizes an angle to [-pi, pi], in radians.</summary>
+    /// <remarks>Named after ROS's angles::normalize_angle.</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double NormalizeAngle(double angle)
+        => Math.Abs(angle) <= Math.PI
+            ? angle
+            : Math.IEEERemainder(angle, Math.Tau);
+
     /// <summary>Transforms a point from local to world coordinates.</summary>
     public Point2d TransformPoint(Point2d point)
         => new Point2d(X, Y) + TransformDirection(point);

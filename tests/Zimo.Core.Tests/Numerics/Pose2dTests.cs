@@ -41,6 +41,18 @@ public sealed class Pose2dTests
         Assert.Equal(theta, pose.Theta, 1e-15);
     }
 
+    [Theory]
+    [InlineData(-3, -3)]
+    [InlineData(Math.PI, Math.PI)]
+    [InlineData(-Math.PI, -Math.PI)]
+    [InlineData(1.5 * Math.PI, -Math.PI / 2)]
+    [InlineData(-1.5 * Math.PI, Math.PI / 2)]
+    [InlineData(3 * Math.Tau + 1, 1)]
+    public void NormalizeAngle_AnyAngle_IsWithinHalfATurn(
+        double angle,
+        double expected)
+        => Assert.Equal(expected, Pose2d.NormalizeAngle(angle), 1e-14);
+
     [Fact]
     public void TransformPose_ThenInverseTransformPose_ReturnsThePose()
     {

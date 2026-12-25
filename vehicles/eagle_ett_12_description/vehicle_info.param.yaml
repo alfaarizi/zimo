@@ -1,0 +1,8 @@
+/**:
+  ros__parameters:
+    motion_model: Ackermann
+    hitch_offset: 1.664
+    wheel_base: 1.143
+    max_steer_angle: 0.4739
+    max_towbar_angle: 1.3963
+    towbar_length: 4.5

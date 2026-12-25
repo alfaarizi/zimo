@@ -1,0 +1,10 @@
+<robot name="eagle_ett_12">
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0"/>
+      <geometry>
+        <mesh filename="ni:///sha-256;T7lsrO77fl7tc1kPw_GO_v5unt_GSibZLvhqikHOjks"/>
+      </geometry>
+    </visual>
+  </link>
+</robot>

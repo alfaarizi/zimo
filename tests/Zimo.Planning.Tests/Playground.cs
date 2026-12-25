@@ -1,50 +1,31 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using Zimo.Assets;
 using Zimo.Planning.Vehicles;
 
 namespace Zimo.Planning.Tests;
 
 /// <summary>
-/// Represents the reference tugs, aircraft and articulated vehicles of
-/// kinematics-playground.json.
+/// Loads the reference tugs and aircraft of <c>vehicles/</c>, by the names of
+/// their packages.
 /// </summary>
-internal sealed record Playground(
-    IReadOnlyDictionary<string, TugInfo> Tugs,
-    IReadOnlyDictionary<string, Playground.AircraftEntry> Aircraft,
-    IReadOnlyDictionary<string, Playground.ArticulatedVehicleEntry>
-        ArticulatedVehicles)
+internal static class Playground
 {
-    // Reads as the app does, plus comments for provenance, and fails on a
-    // misspelled field.
-    private static readonly JsonSerializerOptions SerializerOptions
-        = new(JsonSerializerDefaults.Web)
-        {
-            ReadCommentHandling = JsonCommentHandling.Skip,
-            RespectNullableAnnotations = true,
-            RespectRequiredConstructorParameters = true,
-            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
-        };
+    /// <summary>Creates a tug towing the Falcon 7X.</summary>
+    public static ArticulatedVehicle CreateArticulatedVehicle(string tugName)
+        => new(LoadTug(tugName).Info, LoadAircraft("dassault_falcon_7x").Info);
 
-    public static Playground Load()
-        => JsonSerializer.Deserialize<Playground>(
-            File.ReadAllText(Path.Combine(
-                AppContext.BaseDirectory, "kinematics-playground.json")),
-            SerializerOptions)!;
+    public static VehicleDescription<TugInfo> LoadTug(string name)
+        => Load(name, VehicleDescriptionLoader.LoadTugDescription);
 
-    public ArticulatedVehicle CreateArticulatedVehicle(string id)
+    public static VehicleDescription<AircraftInfo> LoadAircraft(string name)
+        => Load(name, VehicleDescriptionLoader.LoadAircraftDescription);
+
+    private static VehicleDescription<TInfo> Load<TInfo>(
+        string name,
+        Func<string, string, VehicleDescription<TInfo>> load)
     {
-        var (tugId, aircraftId, towbarLength) = ArticulatedVehicles[id];
-        var (landingGear, maxTowingAngle) = Aircraft[aircraftId];
-        return new(Tugs[tugId], landingGear, maxTowingAngle, towbarLength);
+        var folder = Path.Combine(
+            AppContext.BaseDirectory, "vehicles", $"{name}_description");
+        return load(
+            File.ReadAllText(Path.Combine(folder, "vehicle_info.param.yaml")),
+            File.ReadAllText(Path.Combine(folder, "vehicle.urdf")));
     }
-
-    internal sealed record AircraftEntry(
-        LandingGear LandingGear,
-        double MaxTowingAngle);
-
-    internal sealed record ArticulatedVehicleEntry(
-        string Tug,
-        string Aircraft,
-        double? TowbarLength = null);
 }

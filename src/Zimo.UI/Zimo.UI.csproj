@@ -37,14 +37,12 @@
     <BlazorWebAssemblyLazyLoad Include="Microsoft.FluentUI.AspNetCore.Components.Icons.Light.wasm" />
   </ItemGroup>
 
-  <!-- The vehicle library, read without a request. -->
+  <!-- The vehicle packages, read without a request, named by their paths. -->
   <ItemGroup>
-    <EmbeddedResource
-      Include="Towing\kinematics-playground.json"
-      LogicalName="kinematics-playground.json" />
-    <EmbeddedResource
-      Include="Towing\tug-models.json"
-      LogicalName="tug-models.json" />
+    <EmbeddedResource Include="..\..\vehicles\**\*.yaml;..\..\vehicles\**\*.urdf">
+      <Folder>$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))</Folder>
+      <LogicalName>%(Folder)%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>

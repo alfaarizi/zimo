@@ -1,0 +1,10 @@
+<robot name="dassault_falcon_7x">
+  <link name="base_link">
+    <visual>
+      <origin xyz="1.284 -0.006 0"/>
+      <geometry>
+        <mesh filename="ni:///sha-256;EU05sKSPyVrNSvxkX0ioH2U72DM0_oG07dxmfP3ARNE"/>
+      </geometry>
+    </visual>
+  </link>
+</robot>

@@ -1,0 +1,10 @@
+<robot name="cessna_172">
+  <link name="base_link">
+    <visual>
+      <origin xyz="-1.5 -0.0125 0"/>
+      <geometry>
+        <mesh filename="ni:///sha-256;EUV5XHSmkgUNSZMplC-PQYJpZYqE_-ILsqjTGFyZCQg"/>
+      </geometry>
+    </visual>
+  </link>
+</robot>

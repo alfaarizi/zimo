@@ -11,7 +11,6 @@ internal static class SceneExtensions
     private const uint ColliderColor = 0x5cc98a;
 
     private const string PrismsPath = "collider/prisms";
-    private const string LandingGearPath = "landing_gear";
 
     // A collider groups the prisms that collide and the circles that collision
     // checks test first.
@@ -21,25 +20,12 @@ internal static class SceneExtensions
         ("collider/bounding_circles", ModelDisplayMode.BoundingCircles)
     ];
 
-    private static readonly (string Path, ModelDisplayMode Display)[]
-        LandingGearParts =
-    [
-        (LandingGearPath, ModelDisplayMode.LandingGear)
-    ];
-
     /// <summary>
     /// Determines whether any object of <paramref name="ids"/> can take a
     /// collider.
     /// </summary>
     public static bool CanAddCollider(this Scene scene, IEnumerable<string> ids)
-        => ids.Any(id => CanAddPart(scene, scene[id], PrismsPath));
-
-    /// <summary>
-    /// Determines whether any object of <paramref name="ids"/> can take landing
-    /// gear.
-    /// </summary>
-    public static bool CanAddLandingGear(this Scene scene, IEnumerable<string> ids)
-        => ids.Any(id => CanAddPart(scene, scene[id], LandingGearPath));
+        => ids.Any(id => CanAddCollider(scene, scene[id]));
 
     /// <summary>
     /// Adds a collider to each object of <paramref name="ids"/> drawn as a mesh
@@ -50,18 +36,26 @@ internal static class SceneExtensions
     /// hides, copies and deletes with it.
     /// </remarks>
     public static string[] AddColliders(this Scene scene, IEnumerable<string> ids)
-        => AddParts(scene, ids, ColliderParts);
-
-    /// <summary>
-    /// Adds landing gear to each object of <paramref name="ids"/> drawn as a
-    /// mesh and without it, and returns the ids of the landing gear.
-    /// </summary>
-    /// <remarks>
-    /// The landing gear is a child of its object, and comes from the object's
-    /// collider, as Unity counts wheels among colliders.
-    /// </remarks>
-    public static string[] AddLandingGear(this Scene scene, IEnumerable<string> ids)
-        => AddParts(scene, ids, LandingGearParts);
+    {
+        BoxPrimitive[] boxes =
+        [
+            .. ids.Select(id => scene[id]).Where(box => CanAddCollider(scene, box))
+        ];
+        scene.SetBoxes(
+        [
+            .. boxes.SelectMany(box => ColliderParts.Select(part => box with
+            {
+                Id = $"{box.Id}/{part.Path}",
+                Style = box.Style with
+                {
+                    Color = ColliderColor,
+                    FillMode = FillMode.Wireframe,
+                    Display = part.Display
+                }
+            }))
+        ]);
+        return [.. boxes.Select(box => $"{box.Id}/{PrismsPath}")];
+    }
 
     /// <summary>
     /// Replaces each object of <paramref name="ids"/> with
@@ -149,39 +143,9 @@ internal static class SceneExtensions
         => scene.ReplaceBoxes([.. scene.Boxes.Where(
             box => !ScenePath.GetAncestorsAndSelf(box.Id).Any(ids.Contains))]);
 
-    private static bool CanAddPart(Scene scene, BoxPrimitive box, string path)
+    private static bool CanAddCollider(Scene scene, BoxPrimitive box)
         => box.Style is { Model: not null, Display: ModelDisplayMode.Mesh }
-            && !scene.Contains($"{box.Id}/{path}");
-
-    // Adds the parts to each object that can take the first, and returns the
-    // ids of the first parts.
-    private static string[] AddParts(
-        Scene scene,
-        IEnumerable<string> ids,
-        (string Path, ModelDisplayMode Display)[] parts)
-    {
-        var (firstPath, _) = parts[0];
-        BoxPrimitive[] boxes =
-        [
-            .. ids
-                .Select(id => scene[id])
-                .Where(box => CanAddPart(scene, box, firstPath))
-        ];
-        scene.SetBoxes(
-        [
-            .. boxes.SelectMany(box => parts.Select(part => box with
-            {
-                Id = $"{box.Id}/{part.Path}",
-                Style = box.Style with
-                {
-                    Color = ColliderColor,
-                    FillMode = FillMode.Wireframe,
-                    Display = part.Display
-                }
-            }))
-        ]);
-        return [.. boxes.Select(box => $"{box.Id}/{firstPath}")];
-    }
+            && !scene.Contains($"{box.Id}/{PrismsPath}");
 
     // The ids at or above an object's.
     private static HashSet<string> GetUsedIds(Scene scene)

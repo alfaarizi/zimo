@@ -1,0 +1,10 @@
+<robot name="pilatus_pc_24">
+  <link name="base_link">
+    <visual>
+      <origin xyz="0.279 0 0"/>
+      <geometry>
+        <mesh filename="ni:///sha-256;sw2wzE8z8w1tJFu7bwW8P6-KvKmy-DaCvl3CSr6ymNU"/>
+      </geometry>
+    </visual>
+  </link>
+</robot>
