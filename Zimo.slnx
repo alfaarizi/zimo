@@ -10,5 +10,6 @@
     <Project Path="tests/Zimo.Assets.Tests/Zimo.Assets.Tests.csproj" />
     <Project Path="tests/Zimo.Core.Tests/Zimo.Core.Tests.csproj" />
     <Project Path="tests/Zimo.Planning.Tests/Zimo.Planning.Tests.csproj" />
+    <Project Path="tests/Zimo.UI.Tests/Zimo.UI.Tests.csproj" />
   </Folder>
 </Solution>

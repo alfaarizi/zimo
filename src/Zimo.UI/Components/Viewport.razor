@@ -214,6 +214,19 @@
     }
 
     /// <summary>
+    /// Sets the point of the model at <paramref name="url"/> that is drawn at
+    /// its box's center, once the model loads, so tugs couple from there.
+    /// </summary>
+    [JSInvokable]
+    public Task SetModelBoundsCenter(string url, Point2d boundsCenter)
+    {
+        Towing.SetBoundsCenter(url, boundsCenter);
+        Scene.ApplyRules();
+        StateHasChanged();
+        return SceneChanged.InvokeAsync();
+    }
+
+    /// <summary>
     /// Sets the collider of the model at <paramref name="url"/> from the prisms
     /// that its mesh decomposed into off the UI thread, and returns the prisms
     /// with their bounding cylinders as JSON.
@@ -221,8 +234,7 @@
     /// <remarks>
     /// The <paramref name="serializedPrisms"/> are as
     /// <see cref="ConvexPrismSerializer"/> serializes them. The model point
-    /// <paramref name="boundsCenter"/> is drawn at its box's center, so tugs couple
-    /// again from there.
+    /// <paramref name="boundsCenter"/> is drawn at its box's center.
     /// </remarks>
     [JSInvokable]
     public async Task<string> SetModelCollider(
@@ -236,7 +248,6 @@
                 MemoryMarshal.Cast<byte, double>(serializedPrisms))
         ]);
         _monitor.SetModel(url, collider, boundsCenter);
-        Towing.SetBoundsCenter(url, boundsCenter);
         Scene.ApplyRules();
         StateHasChanged();
         await SceneChanged.InvokeAsync();

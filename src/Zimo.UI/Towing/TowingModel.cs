@@ -78,7 +78,7 @@ public sealed class TowingModel
 
     /// <summary>
     /// Sets the point of the frame of the model at <paramref name="url"/> that
-    /// is drawn at its box's center, the frame's origin until set.
+    /// is drawn at its box's center. Until set, the model's vehicles stay put.
     /// </summary>
     public void SetBoundsCenter(string url, Point2d boundsCenter)
     {
@@ -334,7 +334,8 @@ public sealed class TowingModel
     }
 
     // The description and base link pose of the vehicle whose model the box
-    // draws, if any. A part of its collider is not the vehicle.
+    // draws, if any, once its bounds center is set. A part of its collider is
+    // not the vehicle.
     private bool TryGetVehicle<TInfo>(
         BoxPrimitive box,
         Dictionary<string, VehicleDescription<TInfo>> descriptionsByUrl,
@@ -343,11 +344,12 @@ public sealed class TowingModel
     {
         (description, vehiclePose) = (null, default);
         if (box.Style is not { Model: { } url, Display: ModelDisplayMode.Mesh }
-            || !descriptionsByUrl.TryGetValue(url.OriginalString, out description))
+            || !descriptionsByUrl.TryGetValue(url.OriginalString, out description)
+            || !_boundsCentersByUrl.TryGetValue(
+                url.OriginalString, out var boundsCenter))
             return false;
 
-        vehiclePose = description.GetVehiclePose(box.GetModelPose(
-            _boundsCentersByUrl.GetValueOrDefault(url.OriginalString)));
+        vehiclePose = description.GetVehiclePose(box.GetModelPose(boundsCenter));
         return true;
     }
 
@@ -360,7 +362,7 @@ public sealed class TowingModel
     {
         var modelPose = tugPose.TransformPose(description.VisualMeshOrigin);
         var (x, y) = modelPose.TransformPoint(
-            _boundsCentersByUrl.GetValueOrDefault(description.VisualMeshFilename));
+            _boundsCentersByUrl[description.VisualMeshFilename]);
         return box with
         {
             Box = new(

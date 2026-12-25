@@ -192,6 +192,8 @@ function createViewport() {
     });
 
     const objectsById = new Map();
+    // Of the models whose bounds' centers .NET was sent.
+    const centeredUrls = new Set();
     // By model url, its collider's shapes, parsed from .NET's JSON, as
     // promises.
     const collidersByUrl = new Map();
@@ -464,6 +466,11 @@ function createViewport() {
                 return;
 
             userData.loading = loadModel(url).then(async asset => {
+                if (!centeredUrls.has(url)) {
+                    centeredUrls.add(url);
+                    const { x, y } = asset.center;
+                    invoke('SetModelBoundsCenter', url, { x, y });
+                }
                 const model = isCollider
                     ? createColliderPart(await loadCollider(url, asset), display)
                     : asset.create();
