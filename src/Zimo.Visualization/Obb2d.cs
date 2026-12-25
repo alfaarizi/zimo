@@ -1,7 +1,7 @@
 using System.Text.Json.Serialization;
 using Zimo.Core.Numerics;
 
-namespace Zimo.Core.Geometry;
+namespace Zimo.Visualization;
 
 /// <summary>
 /// Represents an oriented 2D box with length along its local X-axis

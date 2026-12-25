@@ -1,4 +1,3 @@
-using Zimo.Core.Geometry;
 using Zimo.Visualization.Primitives;
 
 namespace Zimo.Visualization;

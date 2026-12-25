@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using Zimo.Core.Geometry;
 using Zimo.Visualization;
 using Zimo.Visualization.Primitives;
 

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using Zimo.Core.Geometry;
 using Zimo.Core.Numerics;
 
-namespace Zimo.Assets;
+namespace Zimo.Planning.CollisionDetection;
 
 /// <summary>Represents convex prisms in a bounding cylinder hierarchy.</summary>
 /// <remarks>

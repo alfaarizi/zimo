@@ -16,7 +16,7 @@ namespace Zimo.UI;
     RespectNullableAnnotations = true,
     RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(IReadOnlyList<BoxPrimitive>))]
-[JsonSerializable(typeof(Dictionary<string, int[]>))]
+[JsonSerializable(typeof(IReadOnlyDictionary<string, int[]>))]
 [JsonSerializable(typeof(ColliderShapes))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(WorkspaceState))]

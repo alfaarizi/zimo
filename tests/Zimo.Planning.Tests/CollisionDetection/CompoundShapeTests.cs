@@ -1,8 +1,9 @@
 using System.Collections.Immutable;
 using Zimo.Core.Geometry;
 using Zimo.Core.Numerics;
+using Zimo.Planning.CollisionDetection;
 
-namespace Zimo.Assets.Tests;
+namespace Zimo.Planning.Tests.CollisionDetection;
 
 public sealed class CompoundShapeTests
 {

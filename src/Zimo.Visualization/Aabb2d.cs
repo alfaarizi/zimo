@@ -1,6 +1,6 @@
 using Zimo.Core.Numerics;
 
-namespace Zimo.Core.Geometry;
+namespace Zimo.Visualization;
 
 /// <summary>Represents an axis-aligned bounding box in 2D space.</summary>
 public readonly record struct Aabb2d

@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
-using Zimo.Core.Geometry;
 using Zimo.Core.Numerics;
 using Zimo.Planning.Vehicles;
 using Zimo.Visualization;
@@ -347,9 +346,8 @@ public sealed class TowingModel
             || !descriptionsByUrl.TryGetValue(url.OriginalString, out description))
             return false;
 
-        var (x, y) = _boundsCentersByUrl.GetValueOrDefault(url.OriginalString);
-        vehiclePose = description.GetVehiclePose(
-            box.Box.Pose.TransformPose(new(-x, -y, 0)));
+        vehiclePose = description.GetVehiclePose(box.GetModelPose(
+            _boundsCentersByUrl.GetValueOrDefault(url.OriginalString)));
         return true;
     }
 

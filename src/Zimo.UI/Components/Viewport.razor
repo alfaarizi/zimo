@@ -1,9 +1,10 @@
 @using System.Runtime.InteropServices
 @using System.Text.Json
-@using Zimo.Assets
 @using Zimo.Core.Numerics
+@using Zimo.Planning.CollisionDetection
 @using Zimo.UI.Collisions
 @using Zimo.UI.Editing
+@using Zimo.UI.Planning
 @using Zimo.UI.Selection
 @using Zimo.UI.Towing
 @using Zimo.UI.Visibility
@@ -42,12 +43,12 @@
     private ElementReference _host;
     private IJSInProcessObjectReference? _viewport;
     private DotNetObjectReference<Viewport>? _dotNetHelper;
-    private readonly CollisionModel _collisions = new();
+    private readonly PlanningSceneMonitor _monitor = new();
 
     private (Scene? Scene, long Version) _lastSyncedScene;
     private (SelectionModel? Selection, long Version) _lastSyncedSelection;
     private (VisibilityModel? Visibility, long Version) _lastSyncedVisibility;
-    private (Scene? Scene, long Version, long CollisionsVersion) _lastCheckedScene;
+    private (Scene? Scene, long Version, long MonitorVersion) _lastCheckedScene;
     private string? _lastSyncedCollisions;
     private EditorTool? _lastSyncedTool;
     private (
@@ -60,6 +61,10 @@
     // The drag under way, its selection's poses at its start, and its motion.
     private (int Id, Dictionary<string, Pose2d> StartPoses, Pose2d Motion) _drag;
     private bool _isDisposed;
+
+    // After the rule that couples tugs, so it reads them where that puts them.
+    protected override void OnInitialized()
+        => Scene.AddRule(_monitor.Update);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -96,11 +101,11 @@
         }
 
         // Which collider prisms hit others, sent only when that changes.
-        if (_lastCheckedScene != (Scene, Scene.Version, _collisions.Version))
+        if (_lastCheckedScene != (Scene, Scene.Version, _monitor.Version))
         {
             var collisions = JsonSerializer.Serialize(
-                _collisions.FindCollisions(Scene),
-                AppJsonContext.Default.DictionaryStringInt32Array);
+                _monitor.CheckCollision(),
+                AppJsonContext.Default.IReadOnlyDictionaryStringInt32Array);
             if (collisions != _lastSyncedCollisions)
                 _viewport.InvokeVoid("setCollisions", collisions);
             _lastSyncedCollisions = collisions;
@@ -127,7 +132,7 @@
         _lastSyncedScene = (Scene, Scene.Version);
         _lastSyncedSelection = (Selection, Selection.Version);
         _lastSyncedVisibility = (Visibility, Visibility.Version);
-        _lastCheckedScene = (Scene, Scene.Version, _collisions.Version);
+        _lastCheckedScene = (Scene, Scene.Version, _monitor.Version);
         _lastSyncedTool = Tool;
         _lastDrivenScene
             = (Scene, Scene.Version, Selection.Version, Towing.Version, Tool);
@@ -216,22 +221,22 @@
     /// <remarks>
     /// The <paramref name="serializedPrisms"/> are as
     /// <see cref="ConvexPrismSerializer"/> serializes them. The model point
-    /// <paramref name="center"/> is drawn at its box's center, so tugs couple
+    /// <paramref name="boundsCenter"/> is drawn at its box's center, so tugs couple
     /// again from there.
     /// </remarks>
     [JSInvokable]
     public async Task<string> SetModelCollider(
         string url,
         byte[] serializedPrisms,
-        Point2d center)
+        Point2d boundsCenter)
     {
         var collider = new CompoundShape(
         [
             .. ConvexPrismSerializer.Deserialize(
                 MemoryMarshal.Cast<byte, double>(serializedPrisms))
         ]);
-        _collisions.SetCollider(url, collider, center);
-        Towing.SetBoundsCenter(url, center);
+        _monitor.SetModel(url, collider, boundsCenter);
+        Towing.SetBoundsCenter(url, boundsCenter);
         Scene.ApplyRules();
         StateHasChanged();
         await SceneChanged.InvokeAsync();
