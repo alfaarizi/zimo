@@ -1,10 +1,9 @@
 namespace Zimo.Planning.CollisionDetection;
 
-/// <summary>Detects collisions between objects in a scene.</summary>
+/// <summary>Detects collisions between objects in the scene.</summary>
 /// <remarks>
-/// Rechecks only pairs involving an object that has changed since the
-/// previous check. Based on MoveIt's CollisionEnv and Box2D's persistent
-/// contacts.
+/// Reuses results for pairs of unchanged objects. Based on MoveIt's
+/// CollisionEnv and Box2D's persistent contacts.
 /// </remarks>
 internal sealed class CollisionEnvironment
 {
@@ -12,55 +11,47 @@ internal sealed class CollisionEnvironment
     private Dictionary<string, CollisionObject> _lastObjectsById
         = new(StringComparer.Ordinal);
 
-    // Cached prism indices for colliding pairs only.
-    private readonly Dictionary<
-        (string Id, string OtherId),
-        (HashSet<int> PrismIndices, HashSet<int> OtherPrismIndices)>
-        _collidingPrismIndicesByPair = [];
+    // Cached colliding pairs only.
+    private readonly List<Contact> _contacts = [];
 
     /// <summary>Finds all intersecting prisms across collision objects.</summary>
     /// <param name="collisionObjects">The objects to check.</param>
-    /// <returns>The indices of intersecting prisms by object ID.</returns>
+    /// <returns>The intersecting prism indices for each colliding object.</returns>
     public CollisionResult CheckCollision(
-        IEnumerable<CollisionObject> collisionObjects)
+        IReadOnlyCollection<CollisionObject> collisionObjects)
     {
-        var objectsById = collisionObjects.ToDictionary(
-            collisionObject => collisionObject.Id,
-            StringComparer.Ordinal);
-        // Identify added, removed, moved, or reshaped objects.
-        HashSet<string> changedIds = new(StringComparer.Ordinal);
-        foreach (var (id, collisionObject) in objectsById)
-            if (_lastObjectsById.GetValueOrDefault(id) != collisionObject)
-                changedIds.Add(id);
-        foreach (var id in _lastObjectsById.Keys)
-            if (!objectsById.ContainsKey(id))
-                changedIds.Add(id);
+        Dictionary<string, CollisionObject> objectsById
+            = new(collisionObjects.Count, StringComparer.Ordinal);
+        // Unchanged objects were checked with each other before.
+        List<CollisionObject> checkedObjects = [];
+        List<CollisionObject> changedObjects = [];
+        foreach (var collisionObject in collisionObjects)
+        {
+            objectsById.Add(collisionObject.Id, collisionObject);
+            var isChanged = _lastObjectsById.GetValueOrDefault(collisionObject.Id)
+                != collisionObject;
+            (isChanged ? changedObjects : checkedObjects).Add(collisionObject);
+        }
         _lastObjectsById = objectsById;
 
-        // Discard cached results for pairs involving changed objects.
-        foreach (var pair in _collidingPrismIndicesByPair.Keys)
-            if (changedIds.Contains(pair.Id) || changedIds.Contains(pair.OtherId))
-                _collidingPrismIndicesByPair.Remove(pair);
-        foreach (var id in changedIds)
+        // Discard contacts involving changed or removed objects.
+        _contacts.RemoveAll(contact =>
+            objectsById.GetValueOrDefault(contact.Object.Id) != contact.Object
+                || objectsById.GetValueOrDefault(contact.OtherObject.Id)
+                    != contact.OtherObject);
+        foreach (var changedObject in changedObjects)
         {
-            if (!objectsById.TryGetValue(id, out var changedObject))
-                continue;
-
-            // If both objects changed, check the pair only from the smaller ID.
-            foreach (var (otherId, otherObject) in objectsById)
-                if (otherId != id
-                    && !(changedIds.Contains(otherId)
-                        && string.CompareOrdinal(otherId, id) < 0))
-                    CheckPair(changedObject, otherObject);
+            foreach (var checkedObject in checkedObjects)
+                CheckPair(changedObject, checkedObject);
+            checkedObjects.Add(changedObject);
         }
 
         Dictionary<string, HashSet<int>> prismIndicesById
             = new(StringComparer.Ordinal);
-        foreach (var ((id, otherId), (prismIndices, otherPrismIndices))
-            in _collidingPrismIndicesByPair)
+        foreach (var contact in _contacts)
         {
-            AddPrismIndices(id, prismIndices);
-            AddPrismIndices(otherId, otherPrismIndices);
+            AddPrismIndices(contact.Object.Id, contact.PrismIndices);
+            AddPrismIndices(contact.OtherObject.Id, contact.OtherPrismIndices);
         }
         // Preserve scene order and sort prism indices for consistent serialization.
         return new(objectsById.Keys
@@ -71,6 +62,9 @@ internal sealed class CollisionEnvironment
 
         void CheckPair(CollisionObject collisionObject, CollisionObject otherObject)
         {
+            // Put the object that may touch the other first.
+            if (otherObject.TouchLinkObjectId == collisionObject.Id)
+                (collisionObject, otherObject) = (otherObject, collisionObject);
             HashSet<int> prismIndices = [];
             HashSet<int> otherPrismIndices = [];
             collisionObject.Shape.FindIntersections(
@@ -78,10 +72,16 @@ internal sealed class CollisionEnvironment
                 otherObject.Shape,
                 otherObject.Pose,
                 prismIndices,
-                otherPrismIndices);
+                otherPrismIndices,
+                collisionObject.TouchLinkObjectId == otherObject.Id
+                    ? collisionObject.TouchLinkPrismIndices
+                    : null);
             if (prismIndices.Count > 0)
-                _collidingPrismIndicesByPair[(collisionObject.Id, otherObject.Id)]
-                    = (prismIndices, otherPrismIndices);
+                _contacts.Add(new(
+                    collisionObject,
+                    otherObject,
+                    prismIndices,
+                    otherPrismIndices));
         }
 
         void AddPrismIndices(string id, HashSet<int> prismIndices)
@@ -91,4 +91,11 @@ internal sealed class CollisionEnvironment
             allPrismIndices.UnionWith(prismIndices);
         }
     }
+
+    // Two colliding objects and the indices of their intersecting prisms.
+    private sealed record Contact(
+        CollisionObject Object,
+        CollisionObject OtherObject,
+        HashSet<int> PrismIndices,
+        HashSet<int> OtherPrismIndices);
 }

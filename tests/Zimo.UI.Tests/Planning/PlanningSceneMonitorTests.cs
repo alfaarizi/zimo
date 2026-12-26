@@ -1,12 +1,14 @@
+using Zimo.Core.Geometry;
 using Zimo.Core.Numerics;
+using Zimo.Planning.CollisionDetection;
 using Zimo.Planning.Vehicles;
-using Zimo.UI.Towing;
+using Zimo.UI.Planning;
 using Zimo.Visualization;
 using Zimo.Visualization.Primitives;
 
-namespace Zimo.UI.Tests.Towing;
+namespace Zimo.UI.Tests.Planning;
 
-public class TowingModelTests
+public class PlanningSceneMonitorTests
 {
     private const double Degree = Math.PI / 180;
 
@@ -31,7 +33,7 @@ public class TowingModelTests
 
     [Theory]
     [MemberData(nameof(TugsAndAircraft))]
-    public void CoupleTugs_TugNearTheTowedGear_HoldsItWithItsParts(
+    public void Update_TugNearTheTowedGear_HoldsItWithItsParts(
         string tugName,
         string aircraftName)
     {
@@ -44,12 +46,13 @@ public class TowingModelTests
         Assert.Equal(aircraft, tow.Scene["aircraft"]);
         Assert.InRange(tow.HoldError, 0, 1e-9);
         AssertEqual(
-            tow.Scene["tug"].Box.Pose, tow.Scene["tug/collider"].Box.Pose);
+            tow.Scene["tug"].Box.Pose,
+            tow.Scene["tug/collider/prisms"].Box.Pose);
     }
 
     [Theory]
     [MemberData(nameof(TugsAndAircraft))]
-    public void CoupleTugs_TugPulledAway_LetsGo(string tugName, string aircraftName)
+    public void Update_TugPulledAway_LetsGo(string tugName, string aircraftName)
     {
         var tow = new Tow(tugName, aircraftName);
         tow.LoadModels();
@@ -59,9 +62,29 @@ public class TowingModelTests
         Assert.Equal(0.4 * Math.Sqrt(2), tow.HoldError, 1e-9);
     }
 
+    [Fact]
+    public void Update_TwoTowedGearsInReach_ConnectsToTheNearest()
+    {
+        var tow = new Tow("lektro_ap8800sda_ez", "cessna_172");
+        tow.LoadModels();
+        var aircraft = tow.Scene["aircraft"];
+        var pose = aircraft.Box.Pose;
+
+        tow.Scene.SetBoxes(aircraft with
+        {
+            Id = "other",
+            Box = new(
+                new(pose.X + 0.3, pose.Y, pose.Theta),
+                aircraft.Box.HalfLength,
+                aircraft.Box.HalfWidth)
+        });
+
+        Assert.InRange(tow.HoldError, 0, 1e-9);
+    }
+
     [Theory]
     [MemberData(nameof(TugsAndAircraft))]
-    public void CoupleTugs_ModelsLoadingOnReload_MovesNothing(
+    public void Update_ModelsLoadingOnReload_MovesNothing(
         string tugName,
         string aircraftName)
     {
@@ -78,38 +101,50 @@ public class TowingModelTests
     }
 
     [Theory]
-    [InlineData(79, 0x89939f)]
-    [InlineData(81, 0xc45348)]
-    public void CoupleTugs_TowbarPastItsMaxAngle_TurnsRed(double angle, uint color)
+    [InlineData(29, 79, new string[0])]
+    [InlineData(31, 79, new[] { "aircraft" })]
+    [InlineData(-29, -81, new[] { "tug/towbar" })]
+    [InlineData(-31, 81, new[] { "tug/towbar", "aircraft" })]
+    public void CheckArticulationLimits_PastAMaxAngle_FindsWhatIsPastIt(
+        double towingDegrees,
+        double towbarDegrees,
+        string[] expectedIds)
     {
         var tow = new Tow(
-            "eagle_ett_12", "cessna_172", towbarAngle: angle * Degree);
+            "eagle_ett_12",
+            "cessna_172",
+            towingDegrees * Degree,
+            towbarDegrees * Degree);
+        Assert.Empty(tow.Monitor.CheckArticulationLimits());
 
         tow.LoadModels();
 
-        Assert.Equal(color, tow.Scene["tug/towbar"].Style.Color);
+        Assert.Equal(expectedIds, tow.Monitor.CheckArticulationLimits());
+        tow.MoveTug(new(20, 0));
+        Assert.Empty(tow.Monitor.CheckArticulationLimits());
     }
 
     [Fact]
     public void GetDriveHandle_VehicleOrItsPart_IsItsTugs()
     {
         var tow = new Tow("mototok_twin_7500_ng", "cessna_172", 10 * Degree);
-        Assert.Null(tow.Towing.GetDriveHandle(tow.Scene, "tug"));
+        Assert.Null(tow.Monitor.GetDriveHandle(tow.Scene, "tug"));
 
         tow.LoadModels();
 
-        var handle = tow.Towing.GetDriveHandle(tow.Scene, "tug")!;
-        Assert.Equal(handle, tow.Towing.GetDriveHandle(tow.Scene, "tug/collider"));
-        Assert.Equal(handle, tow.Towing.GetDriveHandle(tow.Scene, "aircraft"));
-        Assert.Null(tow.Towing.GetDriveHandle(tow.Scene, null));
+        var handle = tow.Monitor.GetDriveHandle(tow.Scene, "tug")!.Value;
+        Assert.Equal(
+            handle, tow.Monitor.GetDriveHandle(tow.Scene, "tug/collider/prisms"));
+        Assert.Equal(handle, tow.Monitor.GetDriveHandle(tow.Scene, "aircraft"));
+        Assert.Null(tow.Monitor.GetDriveHandle(tow.Scene, null));
         // What the Cessna's 30 degree towing limit leaves.
-        Assert.Equal(-40, handle.MinAngle, 1e-3);
-        Assert.Equal(20, handle.MaxAngle, 1e-3);
+        Assert.Equal(-40 * Degree, handle.MinAngle, 1e-4);
+        Assert.Equal(20 * Degree, handle.MaxAngle, 1e-4);
     }
 
     [Theory]
     [MemberData(nameof(TugsAndAircraft))]
-    public void Drive_TargetAhead_RollsBothStraight(
+    public void Drive_StraightAhead_RollsBothStraight(
         string tugName,
         string aircraftName)
     {
@@ -117,15 +152,53 @@ public class TowingModelTests
         tow.LoadModels();
         var (tugPose, aircraftPose) = (tow.TugPose, tow.AircraftPose);
 
-        tow.Drive("aircraft", bearing: 0, pull: 2);
+        tow.Drive("aircraft", 0, 2);
 
         AssertEqual(tugPose.MoveAlongArc(2, 0), tow.TugPose);
         AssertEqual(aircraftPose.MoveAlongArc(2, 0), tow.AircraftPose);
     }
 
+    [Fact]
+    public void Drive_ObjectWithTheTugsIdAsPrefix_StaysInPlace()
+    {
+        var tow = new Tow("lektro_ap8800sda_ez", "cessna_172");
+        tow.LoadModels();
+        var neighbor = tow.Scene["tug"] with
+        {
+            Id = "tug2",
+            Style = Scene.DefaultStyle
+        };
+        tow.Scene.SetBoxes(neighbor);
+
+        tow.Drive("tug", 0, 2);
+
+        Assert.Equal(neighbor, tow.Scene["tug2"]);
+    }
+
+    [Fact]
+    public void Drive_AircraftStoredAFullTurnOn_KeepsItsTurn()
+    {
+        var tow = new Tow("lektro_ap8800sda_ez", "cessna_172");
+        tow.LoadModels();
+        var aircraft = tow.Scene["aircraft"];
+        var pose = aircraft.Box.Pose;
+        tow.Scene.SetBoxes(aircraft with
+        {
+            Box = new(
+                new(pose.X, pose.Y, pose.Theta + Math.Tau),
+                aircraft.Box.HalfLength,
+                aircraft.Box.HalfWidth)
+        });
+
+        tow.Drive("tug", 0, 1);
+
+        Assert.Equal(
+            pose.Theta + Math.Tau, tow.Scene["aircraft"].Box.Pose.Theta, 1e-9);
+    }
+
     [Theory]
     [MemberData(nameof(TugsAndAircraft))]
-    public void Drive_TargetAside_TurnsWithinLimits(
+    public void Drive_ToTheSide_TurnsWithinLimits(
         string tugName,
         string aircraftName)
     {
@@ -135,7 +208,7 @@ public class TowingModelTests
 
         for (var stepIndex = 0; stepIndex < 100; stepIndex++)
         {
-            tow.Drive("tug", bearing: 85 * Degree, pull: 0.2);
+            tow.Drive("tug", 85 * Degree, 0.2);
 
             Assert.InRange(tow.HoldError, 0, 1e-9);
             Assert.True(
@@ -144,27 +217,19 @@ public class TowingModelTests
         Assert.True(tow.AircraftPose.Theta > heading);
     }
 
-    // The rule that turns a target into an angle and a travel: the angle is
-    // clamped to the range, and a target behind the handle only pushes.
     [Theory]
-    [InlineData("mototok_twin_7500_ng", 30, 1, 30, 1)]
-    [InlineData("mototok_twin_7500_ng", 89, 1, 89, 1)]
-    [InlineData("mototok_twin_7500_ng", 91, 1, 0, 0)]
-    [InlineData("mototok_twin_7500_ng", 180, -1, 0, -1)]
-    [InlineData("lektro_ap8800sda_ez", -20, 1, -20, 1)]
-    [InlineData("lektro_ap8800sda_ez", 20, -1, 20, -1)]
-    [InlineData("lektro_ap8800sda_ez", 80, 1, 54.299, 1)]
-    [InlineData("lektro_ap8800sda_ez", 170, 1, 54.299, 0)]
-    [InlineData("eagle_ett_12", 20, 1, 20, 1)]
-    [InlineData("cessna_172", 20, 1, 20, 1)]
-    [InlineData("cessna_172", -60, 1, -30, 1)]
-    [InlineData("cessna_172", -150, 1, -30, 0)]
-    public void Drive_VehicleAlone_FollowsTheTarget(
+    [InlineData("mototok_twin_7500_ng", 89, 1)]
+    [InlineData("mototok_twin_7500_ng", 0, -1)]
+    [InlineData("mototok_twin_7500_ng", 30, 0)]
+    [InlineData("lektro_ap8800sda_ez", -20, 1)]
+    [InlineData("lektro_ap8800sda_ez", 20, -1)]
+    [InlineData("eagle_ett_12", 20, 1)]
+    [InlineData("cessna_172", 20, 1)]
+    [InlineData("cessna_172", -30, -1)]
+    public void Drive_VehicleAlone_FollowsItsMotionModel(
         string name,
-        double bearing,
-        double pull,
-        double expectedAngle,
-        double expectedTravel)
+        double degrees,
+        double travel)
     {
         var isAircraft = name == "cessna_172";
         var tow = isAircraft
@@ -173,20 +238,63 @@ public class TowingModelTests
         tow.LoadModels();
         tow.Scene.Remove(isAircraft ? "tug" : "aircraft");
         var pose = isAircraft ? tow.AircraftPose : tow.TugPose;
-        var angle = expectedAngle * Degree;
+        var angle = degrees * Degree;
         var expectedPose = isAircraft
             ? pose.MoveAlongArc(
-                expectedTravel * Math.Cos(angle),
-                expectedTravel * Math.Sin(angle) / 1.651)
+                travel * Math.Cos(angle), travel * Math.Sin(angle) / 1.651)
             : tow.Vehicle.TugInfo is { MotionModel: MotionModel.Ackermann } info
-                ? pose.MoveAlongArc(
-                    expectedTravel,
-                    expectedTravel * info.ComputeCurvature(angle))
-                : pose.MoveAlongArc(0, angle).MoveAlongArc(expectedTravel, 0);
+                ? pose.MoveAlongArc(travel, travel * info.ComputeCurvature(angle))
+                : pose.MoveAlongArc(0, angle).MoveAlongArc(travel, 0);
 
-        tow.Drive(isAircraft ? "aircraft" : "tug", bearing * Degree, pull);
+        tow.Drive(isAircraft ? "aircraft" : "tug", angle, travel);
 
         AssertEqual(expectedPose, isAircraft ? tow.AircraftPose : tow.TugPose);
+    }
+
+    [Theory]
+    [MemberData(nameof(TugsAndAircraft))]
+    public void CheckCollision_ConnectedTug_MayTouchOnlyItsTowedGear(
+        string tugName,
+        string aircraftName)
+    {
+        var tow = new Tow(tugName, aircraftName);
+        tow.LoadModels();
+        tow.LoadColliders();
+        Assert.Empty(tow.Monitor.CheckCollision());
+
+        // A copy of the aircraft in its place connects instead, as the last of
+        // the nearest.
+        tow.Scene.SetBoxes(
+        [
+            .. tow.Scene.Boxes
+                .Where(box => box.Id.StartsWith("aircraft"))
+                .Select(box => box with { Id = $"other_{box.Id}" })
+        ]);
+
+        var indicesById = tow.Monitor.CheckCollision();
+        Assert.Equal([0], indicesById["tug/collider/prisms"]);
+        Assert.Equal([0, 1], indicesById["aircraft/collider/prisms"]);
+        Assert.Equal([0, 1], indicesById["other_aircraft/collider/prisms"]);
+    }
+
+    [Fact]
+    public void CheckCollision_VehicleWithoutPrismsPart_DoesNotCollide()
+    {
+        var tow = new Tow("lektro_ap8800sda_ez", "cessna_172");
+        tow.LoadModels();
+        tow.LoadColliders();
+        // Prisms of no vehicle, at the towed gear.
+        tow.Scene.SetBoxes(
+            tow.Scene["aircraft/collider/prisms"] with { Id = "obstacle" });
+        Assert.Equal(
+            ["obstacle", "tug/collider/prisms", "aircraft/collider/prisms"],
+            tow.Monitor.CheckCollision().Keys);
+
+        tow.Scene.Remove("tug/collider/prisms");
+
+        Assert.Equal(
+            ["obstacle", "aircraft/collider/prisms"],
+            tow.Monitor.CheckCollision().Keys);
     }
 
     private static void AssertEqual(Pose2d expected, Pose2d actual)
@@ -228,19 +336,28 @@ public class TowingModelTests
                         0.075),
                     new VisualStyle(0x89939f, FillMode.Solid));
             var tugBox = Place(_tug, "tug", tugPose, TugBoundsCenter);
+            var aircraftBox = Place(
+                _aircraft,
+                "aircraft",
+                Vehicle.GetAircraftPose(new(tugPose, towingAngle, towbarAngle)),
+                AircraftBoundsCenter);
             Scene.SetBoxes(
                 tugBox,
                 tugBox with
                 {
-                    Id = "tug/collider",
+                    Id = "tug/collider/prisms",
                     Style = tugBox.Style with { Display = ModelDisplayMode.Prisms }
                 },
-                Place(
-                    _aircraft,
-                    "aircraft",
-                    Vehicle.GetAircraftPose(new(tugPose, towingAngle, towbarAngle)),
-                    AircraftBoundsCenter));
-            Scene.AddRule(Towing.CoupleTugs);
+                aircraftBox,
+                aircraftBox with
+                {
+                    Id = "aircraft/collider/prisms",
+                    Style = aircraftBox.Style with
+                    {
+                        Display = ModelDisplayMode.Prisms
+                    }
+                });
+            Scene.AddRule(Monitor.Update);
 
             static VehicleDescription<TInfo> Load<TInfo>(
                 string name,
@@ -253,8 +370,9 @@ public class TowingModelTests
                 string ReadResource(string fileName)
                 {
                     using var reader = new StreamReader(
-                        typeof(TowingModel).Assembly.GetManifestResourceStream(
-                            $"{name}_description/{fileName}")!);
+                        typeof(PlanningSceneMonitor).Assembly
+                            .GetManifestResourceStream(
+                                $"{name}_description/{fileName}")!);
                     return reader.ReadToEnd();
                 }
             }
@@ -279,7 +397,7 @@ public class TowingModelTests
 
         public Scene Scene { get; } = new();
 
-        public TowingModel Towing { get; } = new();
+        public PlanningSceneMonitor Monitor { get; } = new();
 
         public ArticulatedVehicle Vehicle => new(_tug.Info, _aircraft.Info);
 
@@ -328,7 +446,7 @@ public class TowingModelTests
             => Scene.SetBoxes(
             [
                 .. Scene.Boxes
-                    .Where(box => box.Id != "aircraft")
+                    .Where(box => box.Id.StartsWith("tug"))
                     .Select(box => box with
                     {
                         Box = new(
@@ -342,20 +460,56 @@ public class TowingModelTests
                     })
             ]);
 
-        // Drags the handle's tip to a bearing from straight ahead, this far
-        // past its length.
-        public void Drive(string id, double bearing, double pull)
+        // Colliders, in their models' frames, of a cube where the tug holds the
+        // towed gear, and of the towed gear, with a cube of the fuselage far
+        // over the tug's.
+        public void LoadColliders()
         {
-            var handle = Towing.GetDriveHandle(Scene, id)!;
-            var target = handle.Pose
-                .MoveAlongArc(0, bearing)
-                .MoveAlongArc(handle.Length + pull, 0);
-            Towing.Drive(Scene, id, new(target.X, target.Y));
+            SetCollider(_tug, _tug.Info.GetCouplingPoint(default, 0), 0);
+            SetCollider(
+                _aircraft, _aircraft.Info.GetCouplingPoint(default), 0, 5);
+
+            void SetCollider<TInfo>(
+                VehicleDescription<TInfo> description,
+                Point2d center,
+                params double[] minHeights)
+            {
+                const double HalfSize = 0.1;
+                var (x, y) = description.VisualMeshOrigin
+                    .InverseTransformPoint(center);
+                Monitor.SetCollider(
+                    description.VisualMeshFilename,
+                    new(
+                    [
+                        .. minHeights.Select(minZ => new ConvexPrism3d(
+                            new(
+                            [
+                                new(x - HalfSize, y - HalfSize),
+                                new(x + HalfSize, y - HalfSize),
+                                new(x + HalfSize, y + HalfSize),
+                                new(x - HalfSize, y + HalfSize)
+                            ]),
+                            minZ,
+                            minZ + 2 * HalfSize))
+                    ]));
+                Scene.ApplyRules();
+            }
+        }
+
+        // Pulls the handle, turned to an angle, or as near as its range allows.
+        public void Drive(string id, double angle, double travel)
+        {
+            var handle = Monitor.GetDriveHandle(Scene, id)!.Value;
+            Monitor.Drive(
+                Scene,
+                id,
+                Math.Clamp(angle, handle.MinAngle, handle.MaxAngle),
+                travel);
         }
 
         private void SetBoundsCenter(string url, Point2d boundsCenter)
         {
-            Towing.SetBoundsCenter(url, boundsCenter);
+            Monitor.SetBoundsCenter(url, boundsCenter);
             Scene.ApplyRules();
         }
     }

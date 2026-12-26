@@ -37,6 +37,10 @@
     <BlazorWebAssemblyLazyLoad Include="Microsoft.FluentUI.AspNetCore.Components.Icons.Light.wasm" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Zimo.UI.Tests" />
+  </ItemGroup>
+
   <!-- The vehicle packages, read without a request, named by their paths. -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\vehicles\**\*.yaml;..\..\vehicles\**\*.urdf">

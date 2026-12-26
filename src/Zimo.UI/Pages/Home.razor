@@ -3,7 +3,6 @@
 @using Zimo.UI.Editing
 @using Zimo.UI.Persistence
 @using Zimo.UI.Selection
-@using Zimo.UI.Towing
 @using Zimo.UI.Visibility
 @using Zimo.Visualization
 @using Zimo.Visualization.Primitives
@@ -15,29 +14,28 @@
     <aside class="sidebar">
         <SceneTree Scene="@_scene"
                    Selection="@_selection"
-                   SelectionChanged="StateHasChanged"
+                   SelectionChanged="Render"
                    Visibility="@_visibility"
-                   VisibilityChanged="StateHasChanged" />
+                   VisibilityChanged="Render" />
     </aside>
     <Viewport @ref="_viewport"
               Scene="@_scene"
               Selection="@_selection"
-              SelectionChanged="StateHasChanged"
+              SelectionChanged="Render"
               Visibility="@_visibility"
               History="@_history"
-              Towing="@_towing"
               Tool="@_tool"
-              SceneChanged="StateHasChanged" />
+              SceneChanged="Render" />
     <Toolbar Scene="@_scene"
              Selection="@_selection"
              History="@_history"
              ViewCenter="() => _viewport.GetViewCenter()"
              @bind-Tool="_tool"
-             SceneChanged="StateHasChanged" />
+             SceneChanged="Render" />
     <Inspector Scene="@_scene"
                Selection="@_selection"
                History="@_history"
-               SceneChanged="StateHasChanged" />
+               SceneChanged="Render" />
 </div>
 
 @code {
@@ -65,7 +63,6 @@
     private readonly SelectionModel _selection;
     private readonly SceneHistory _history;
     private readonly VisibilityModel _visibility = new();
-    private readonly TowingModel _towing = new();
     private EditorTool _tool;
     private readonly Timer _saveTimer;
     private Viewport _viewport = null!;
@@ -102,7 +99,6 @@
                 vehicle.Style with { Color = isColliding ? 0xc45348u : 0x269568u });
             scene.SetBox("vehicle/bounds", vehicle.Box.GetAabb());
         });
-        _scene.AddRule(_towing.CoupleTugs);
         if (state is not null)
         {
             _selection.Select(
@@ -137,6 +133,11 @@
         // Drops the models stored for objects that are gone.
         await models.InvokeVoidAsync(
             "retain", _scene.Boxes.Select(box => box.Style.Model).OfType<Uri>());
+    }
+
+    // Empty, as Blazor renders after every event callback.
+    private static void Render()
+    {
     }
 
     /// <summary>

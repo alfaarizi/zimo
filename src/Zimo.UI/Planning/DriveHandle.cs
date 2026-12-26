@@ -1,6 +1,6 @@
 using Zimo.Core.Numerics;
 
-namespace Zimo.UI.Towing;
+namespace Zimo.UI.Planning;
 
 /// <summary>
 /// Represents a vehicle's drive handle, an arrow on the floor from the towed
@@ -11,20 +11,20 @@ namespace Zimo.UI.Towing;
 /// </param>
 /// <param name="Length">The handle's length, in meters.</param>
 /// <param name="MinAngle">
-/// The most the handle turns clockwise from straight ahead, in degrees, as
+/// The most the handle turns clockwise from straight ahead, in radians, as
 /// zero or less.
 /// </param>
 /// <param name="MaxAngle">
 /// The most the handle turns counterclockwise from straight ahead, in
-/// degrees, as zero or more: an Ackermann tug's max steer angle or an
-/// aircraft's max towing angle either way, or a differential-drive tug's
-/// rotation in place.
+/// radians, as zero or more. Either way, this is an Ackermann tug's max steer
+/// angle, an aircraft's max towing angle, or as far as a differential-drive tug
+/// rotates in place.
 /// </param>
 /// <param name="CanRotateInPlace">
 /// Whether the vehicle rotates in place to the handle's angle, rather than
 /// steering by it.
 /// </param>
-public sealed record DriveHandle(
+internal readonly record struct DriveHandle(
     Pose2d Pose,
     double Length,
     double MinAngle,

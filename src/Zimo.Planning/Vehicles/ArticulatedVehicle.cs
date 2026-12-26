@@ -38,7 +38,7 @@ public readonly record struct ArticulatedVehicle(
     /// towed gear toward the original hitch position. Use
     /// <see cref="GetAircraftPose"/> to recover the aircraft pose.
     /// </remarks>
-    public ArticulatedVehicleState Couple(Pose2d tugPose, Pose2d aircraftPose)
+    public ArticulatedVehicleState Connect(Pose2d tugPose, Pose2d aircraftPose)
     {
         // Start at the towed gear and follow the towbar, if present, to the tug
         // hitch.

@@ -1,3 +1,4 @@
+import { COLLIDER_VERSION } from './colliders.js';
 import * as THREE from './three.js';
 import {
     DRACO_DECODER_PATH,
@@ -32,9 +33,6 @@ const fileLoader = new THREE.FileLoader().setResponseType('arraybuffer');
 // Imported models are kept by the browser for reloads, at urls naming their
 // content by its SHA-256 digest, as RFC 6920 does.
 const STORED_URL_PREFIX = 'ni:///sha-256;';
-// Colliders of stored models are kept too, under this version of how they are
-// built, so a changed build computes them again.
-const COLLIDER_VERSION = 5;
 // A database per store, so adding a store upgrades no database that a tab of
 // an older version holds open, which would wait until that tab closes.
 const DATABASE_NAMES = { models: 'zimo', colliders: 'zimo-colliders' };

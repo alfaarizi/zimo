@@ -1,8 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Zimo.Core.Numerics;
 using Zimo.UI.Collisions;
 using Zimo.UI.Persistence;
-using Zimo.UI.Towing;
+using Zimo.UI.Planning;
 using Zimo.Visualization.Primitives;
 
 namespace Zimo.UI;
@@ -16,9 +17,10 @@ namespace Zimo.UI;
     RespectNullableAnnotations = true,
     RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(IReadOnlyList<BoxPrimitive>))]
+[JsonSerializable(typeof(Dictionary<string, Pose2d>))]
 [JsonSerializable(typeof(IReadOnlyDictionary<string, int[]>))]
 [JsonSerializable(typeof(ColliderShapes))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(WorkspaceState))]
-[JsonSerializable(typeof(DriveHandle))]
+[JsonSerializable(typeof(DriveHandle?))]
 internal sealed partial class AppJsonContext : JsonSerializerContext;

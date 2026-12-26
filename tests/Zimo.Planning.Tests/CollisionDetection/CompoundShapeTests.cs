@@ -26,13 +26,13 @@ public sealed class CompoundShapeTests
         {
             var pose = CreatePose(random);
             var otherPose = CreatePose(random);
-            HashSet<int> hits = [];
-            HashSet<int> otherHits = [];
+            HashSet<int> indices = [];
+            HashSet<int> otherIndices = [];
 
-            shape.FindIntersections(pose, other, otherPose, hits, otherHits);
+            shape.FindIntersections(pose, other, otherPose, indices, otherIndices);
 
-            HashSet<int> expectedHits = [];
-            HashSet<int> expectedOtherHits = [];
+            HashSet<int> expectedIndices = [];
+            HashSet<int> expectedOtherIndices = [];
             for (var prismIndex = 0; prismIndex < PrismCount; prismIndex++)
                 for (
                     var otherPrismIndex = 0;
@@ -44,11 +44,11 @@ public sealed class CompoundShapeTests
                         other.Prisms[otherPrismIndex],
                         otherPose))
                     {
-                        expectedHits.Add(prismIndex);
-                        expectedOtherHits.Add(otherPrismIndex);
+                        expectedIndices.Add(prismIndex);
+                        expectedOtherIndices.Add(otherPrismIndex);
                     }
-            Assert.Equal(expectedHits.Order(), hits.Order());
-            Assert.Equal(expectedOtherHits.Order(), otherHits.Order());
+            Assert.Equal(expectedIndices.Order(), indices.Order());
+            Assert.Equal(expectedOtherIndices.Order(), otherIndices.Order());
         }
     }
 
@@ -63,21 +63,21 @@ public sealed class CompoundShapeTests
         {
             var pose = CreatePose(random);
             var otherPose = CreatePose(random);
-            HashSet<int> hits = [];
-            HashSet<int> otherHits = [];
-            HashSet<int> swappedHits = [];
-            HashSet<int> swappedOtherHits = [];
+            HashSet<int> indices = [];
+            HashSet<int> otherIndices = [];
+            HashSet<int> swappedIndices = [];
+            HashSet<int> swappedOtherIndices = [];
 
-            shape.FindIntersections(pose, other, otherPose, hits, otherHits);
+            shape.FindIntersections(pose, other, otherPose, indices, otherIndices);
             other.FindIntersections(
                 otherPose,
                 shape,
                 pose,
-                swappedOtherHits,
-                swappedHits);
+                swappedOtherIndices,
+                swappedIndices);
 
-            Assert.Equal(hits.Order(), swappedHits.Order());
-            Assert.Equal(otherHits.Order(), swappedOtherHits.Order());
+            Assert.Equal(indices.Order(), swappedIndices.Order());
+            Assert.Equal(otherIndices.Order(), swappedOtherIndices.Order());
         }
     }
 

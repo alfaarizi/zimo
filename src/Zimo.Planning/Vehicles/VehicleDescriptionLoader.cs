@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Xml;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
+using Zimo.Core.Geometry;
 
 namespace Zimo.Planning.Vehicles;
 
@@ -44,7 +45,36 @@ public static class VehicleDescriptionLoader
             new AircraftInfo(
                 ParseDouble(parametersByName["wheel_base"]),
                 ParseDouble(parametersByName["max_towing_angle"])),
-            urdf);
+            urdf) with
+        {
+            TowedGear = ReadTowedGear()
+        };
+
+        // Reads the collision cylinder of the towed gear's link and the joint that
+        // places the link in the base link.
+        Cylinder3d ReadTowedGear()
+        {
+            using var reader = XmlReader.Create(new StringReader(urdf));
+            reader.ReadToFollowing("collision");
+            reader.ReadToFollowing("origin");
+            var centerZ = ReadVector(reader, "xyz")[2];
+            reader.ReadToFollowing("cylinder");
+            var radius = ReadDimension("radius");
+            var halfLength = ReadDimension("length") / 2;
+            reader.ReadToFollowing("joint");
+            reader.ReadToFollowing("origin");
+            var position = ReadVector(reader, "xyz");
+            centerZ += position[2];
+            return new(
+                new(new(position[0], position[1]), radius),
+                centerZ - halfLength,
+                centerZ + halfLength);
+
+            double ReadDimension(string name)
+                => ParseDouble(reader.GetAttribute(name)
+                    ?? throw new FormatException(
+                        "The URDF needs a collision cylinder for the towed gear."));
+        }
     }
 
     // Pairs each scalar with the scalar after it. One before a mapping names a
@@ -68,8 +98,8 @@ public static class VehicleDescriptionLoader
     {
         using var reader = XmlReader.Create(new StringReader(urdf));
         reader.ReadToFollowing("origin");
-        var position = ReadVector("xyz");
-        var rotation = ReadVector("rpy");
+        var position = ReadVector(reader, "xyz");
+        var rotation = ReadVector(reader, "rpy");
         reader.ReadToFollowing("mesh");
         return new(
             info,
@@ -77,13 +107,13 @@ public static class VehicleDescriptionLoader
                 ?? throw new FormatException(
                     "The URDF needs a visual origin and mesh."),
             new(position[0], position[1], rotation[2]));
-
-        // Zero where omitted, as URDF defines.
-        double[] ReadVector(string name)
-            => reader.GetAttribute(name) is { } text
-                ? [.. text.Split(' ').Select(ParseDouble)]
-                : [0, 0, 0];
     }
+
+    // URDF defaults omitted position and rotation vectors to zero.
+    private static double[] ReadVector(XmlReader reader, string name)
+        => reader.GetAttribute(name) is { } text
+            ? [.. text.Split(' ').Select(ParseDouble)]
+            : [0, 0, 0];
 
     private static double ParseDouble(string text)
         => double.Parse(text, CultureInfo.InvariantCulture);

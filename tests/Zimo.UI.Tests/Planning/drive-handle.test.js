@@ -1,4 +1,4 @@
-// Run with node --test tests/Zimo.UI.Tests/Towing/drive-handle.test.js
+// Run with node --test tests/Zimo.UI.Tests/Planning/drive-handle.test.js
 
 import assert from 'node:assert/strict';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -16,8 +16,8 @@ const PIXELS_PER_METER = 10;
 const HANDLE = {
     pose: { x: 3, y: -4, theta: 2.5 },
     length: 5.2,
-    minAngle: -30,
-    maxAngle: 30,
+    minAngle: -30 * DEGREE,
+    maxAngle: 30 * DEGREE,
     canRotateInPlace: false
 };
 // From the start of the handle to the middle of its head.
@@ -26,7 +26,7 @@ const GRAB_DISTANCE = 4.8;
 // The modules beside the app's release of three.js, as Node imports no URLs.
 const modulesPath = await mkdtemp(join(tmpdir(), 'zimo-'));
 after(() => rm(modulesPath, { recursive: true }));
-for (const name of ['drive-handle.js', 'picking.js'])
+for (const name of ['drive-handle.js', 'gizmo.js', 'picking.js'])
     await copyFile(new URL(name, SOURCE_URL), join(modulesPath, name));
 const [threeUrl] = (await readFile(new URL('three.js', SOURCE_URL), 'utf8'))
     .match(/https:[^']+/);
@@ -55,11 +55,13 @@ function createScene(handle = HANDLE) {
     const steps = [];
     const driveHandle = createDriveHandle(
         camera, canvas, (...step) => steps.push(step), () => {}, undefined);
-    driveHandle.moveTo(handle);
+    driveHandle.moveTo('tug', handle);
 
     // At a distance and bearing from the start of the handle.
     function point(type, distance, bearing, buttons = 1) {
-        const { x, y } = getPoint(handle, distance, bearing);
+        const { pose: { x: startX, y: startY, theta } } = handle;
+        const x = startX + distance * Math.cos(theta + bearing);
+        const y = startY + distance * Math.sin(theta + bearing);
         return canvas.dispatchEvent(Object.assign(new Event(type), {
             pointerId: 1,
             button: 0,
@@ -78,47 +80,52 @@ function createScene(handle = HANDLE) {
     };
 }
 
-function getPoint({ pose: { x, y, theta } }, distance, bearing) {
-    return {
-        x: x + distance * Math.cos(theta + bearing),
-        y: y + distance * Math.sin(theta + bearing)
-    };
-}
-
 function assertNear(actual, expected) {
     assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} is not ${expected}`);
 }
 
-// As TowingModelTests.Drive_VehicleAlone_FollowsTheTarget, in degrees.
-for (const [maxAngle, canRotateInPlace, bearing, pull, expectedAngle] of [
-    [180, true, 30, 1, 30],
-    [180, true, 89, 1, 89],
-    [180, true, 91, 1, 0],
-    [180, true, 180, -1, 0],
-    [54.299, false, -20, 1, -20],
-    [54.299, false, 20, -1, 20],
-    [54.299, false, 80, 1, 54.299],
-    [54.299, false, 170, 1, 54.299],
-    [27.152, false, 20, 1, 20],
-    [30, false, 20, 1, 20],
-    [30, false, -60, 1, -30],
-    [30, false, -150, 1, -30]
+// The angle, in degrees, is clamped to the range, and a target behind the handle
+// only pushes, or does nothing.
+for (const [
+    maxAngle, canRotateInPlace, bearing, pull, expectedAngle, expectedTravel
+] of [
+    [180, true, 30, 1, 30, 1],
+    [180, true, 89, 1, 89, 1],
+    [180, true, 91, 1, 0, null],
+    [180, true, 180, -1, 0, -1],
+    [180, true, 30, 0, 30, 0],
+    [54.299, false, -20, 1, -20, 1],
+    [54.299, false, 20, -1, 20, -1],
+    [54.299, false, 20, 0, 20, null],
+    [54.299, false, 80, 1, 54.299, 1],
+    [54.299, false, 170, 1, 54.299, null],
+    [27.152, false, 20, 1, 20, 1],
+    [30, false, 20, 1, 20, 1],
+    [30, false, -60, 1, -30, 1],
+    [30, false, -150, 1, -30, null]
 ]) {
-    test(`bearing ${bearing}, range ${maxAngle}: aims at ${expectedAngle}`, () => {
+    test(`bearing ${bearing}, range ${maxAngle}, pull ${pull}`, () => {
         const handle = {
-            ...HANDLE, minAngle: -maxAngle, maxAngle, canRotateInPlace
+            ...HANDLE,
+            minAngle: -maxAngle * DEGREE,
+            maxAngle: maxAngle * DEGREE,
+            canRotateInPlace
         };
         const { steps, point, getAngle } = createScene(handle);
 
         point('pointerdown', GRAB_DISTANCE, 0);
         point('pointermove', GRAB_DISTANCE + pull, bearing * DEGREE);
 
-        const [[dragId, target]] = steps;
-        const expected = getPoint(handle, handle.length + pull, bearing * DEGREE);
-        assert.equal(dragId, 1);
-        assertNear(target.x, expected.x);
-        assertNear(target.y, expected.y);
         assertNear(getAngle(), expectedAngle * DEGREE);
+        if (expectedTravel === null) {
+            assert.equal(steps.length, 0);
+            return;
+        }
+        const [[dragId, vehicleId, angle, travel]] = steps;
+        assert.equal(dragId, 1);
+        assert.equal(vehicleId, 'tug');
+        assertNear(angle, expectedAngle * DEGREE);
+        assertNear(travel, expectedTravel);
     });
 }
 
@@ -128,23 +135,21 @@ test('a head grabbed off its middle stays put until the pointer moves', () => {
     point('pointerdown', GRAB_DISTANCE + 0.3, 0.05);
     point('pointermove', GRAB_DISTANCE + 0.3, 0.05);
 
-    const tip = getPoint(HANDLE, HANDLE.length, 0);
-    assertNear(steps[0][1].x, tip.x);
-    assertNear(steps[0][1].y, tip.y);
+    assert.equal(steps.length, 0);
     assertNear(getAngle(), 0);
 });
 
 test('letting go straightens the arrow, and the next drag has its own id', () => {
     const { steps, point, getAngle } = createScene();
     point('pointerdown', GRAB_DISTANCE, 0);
-    point('pointermove', GRAB_DISTANCE, 0.2);
+    point('pointermove', GRAB_DISTANCE + 1, 0.2);
 
     point('pointerup', GRAB_DISTANCE, 0.2, 0);
     point('pointermove', GRAB_DISTANCE, 0.4, 0);
 
     assertNear(getAngle(), 0);
     point('pointerdown', GRAB_DISTANCE, 0);
-    point('pointermove', GRAB_DISTANCE, 0.2);
+    point('pointermove', GRAB_DISTANCE + 1, 0.2);
     assert.deepEqual(steps.map(([dragId]) => dragId), [1, 2]);
 });
 
@@ -167,8 +172,8 @@ test('hiding the handle ends its drag', () => {
     const { driveHandle, steps, point } = createScene();
     point('pointerdown', GRAB_DISTANCE, 0);
 
-    driveHandle.moveTo(null);
-    point('pointermove', GRAB_DISTANCE, 0.2);
+    driveHandle.moveTo('tug', null);
+    point('pointermove', GRAB_DISTANCE + 1, 0.2);
 
     assert.equal(driveHandle.object.visible, false);
     assert.equal(steps.length, 0);

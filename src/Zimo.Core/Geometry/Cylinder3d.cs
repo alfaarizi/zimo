@@ -43,4 +43,18 @@ public readonly record struct Cylinder3d
             Center = otherPose.TransformPoint(other.Footprint.Center)
         });
     }
+
+    /// <summary>
+    /// Tests whether the cylinder contains the prism, including its boundary.
+    /// </summary>
+    public bool Contains(in ConvexPrism3d prism)
+    {
+        if (prism.MinZ < MinZ || prism.MaxZ > MaxZ)
+            return false;
+
+        foreach (var vertex in prism.Footprint.Vertices)
+            if (!Footprint.Contains(vertex))
+                return false;
+        return true;
+    }
 }

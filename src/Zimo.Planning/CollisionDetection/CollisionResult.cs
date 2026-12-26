@@ -1,9 +1,9 @@
 namespace Zimo.Planning.CollisionDetection;
 
-/// <summary>Represents the result of a collision check.</summary>
+/// <summary>Represents the collisions detected in a scene.</summary>
 /// <param name="CollidingPrismIndicesById">
-/// The indices of intersecting prisms for each colliding object, keyed by ID.
-/// Objects follow scene order, and prism indices are sorted in ascending order.
+/// The intersecting prism indices for each colliding object, keyed by ID.
+/// Objects appear in scene order, with each array sorted in ascending order.
 /// </param>
 /// <remarks>Based on MoveIt's CollisionResult.</remarks>
 public sealed record CollisionResult(

@@ -1,3 +1,4 @@
+@using System.Collections.Immutable
 @using System.Runtime.InteropServices
 @using System.Text.Json
 @using Zimo.Core.Numerics
@@ -6,9 +7,9 @@
 @using Zimo.UI.Editing
 @using Zimo.UI.Planning
 @using Zimo.UI.Selection
-@using Zimo.UI.Towing
 @using Zimo.UI.Visibility
 @using Zimo.Visualization
+@using Zimo.Visualization.Primitives
 @inherits SelectionComponentBase
 @inject IJSRuntime JS
 @implements IDisposable
@@ -28,9 +29,6 @@
     [Parameter, EditorRequired]
     public SceneHistory History { get; set; } = null!;
 
-    [Parameter, EditorRequired]
-    public TowingModel Towing { get; set; } = null!;
-
     /// <summary>
     /// The tool in use: the gizmo to transform, or the drive handle to drive.
     /// </summary>
@@ -45,24 +43,25 @@
     private DotNetObjectReference<Viewport>? _dotNetHelper;
     private readonly PlanningSceneMonitor _monitor = new();
 
-    private (Scene? Scene, long Version) _lastSyncedScene;
+    private (Scene? Scene, long MembershipVersion) _lastSyncedScene;
+    private ImmutableArray<BoxPrimitive> _lastSyncedBoxes;
     private (SelectionModel? Selection, long Version) _lastSyncedSelection;
     private (VisibilityModel? Visibility, long Version) _lastSyncedVisibility;
     private (Scene? Scene, long Version, long MonitorVersion) _lastCheckedScene;
     private string? _lastSyncedCollisions;
+    private string[] _lastSyncedLimitViolations = [];
     private EditorTool? _lastSyncedTool;
     private (
         Scene? Scene,
         long Version,
         long SelectionVersion,
-        long TowingVersion,
+        long MonitorVersion,
         EditorTool Tool) _lastDrivenScene;
-    private string? _lastSyncedDriveHandle;
+    private (string? VehicleId, string? Json) _lastSyncedDriveHandle;
     // The drag under way, its selection's poses at its start, and its motion.
     private (int Id, Dictionary<string, Pose2d> StartPoses, Pose2d Motion) _drag;
     private bool _isDisposed;
 
-    // After the rule that couples tugs, so it reads them where that puts them.
     protected override void OnInitialized()
         => Scene.AddRule(_monitor.Update);
 
@@ -83,7 +82,7 @@
             return;
 
         // As source-generated JSON, faster than interop's reflection.
-        if (_lastSyncedScene != (Scene, Scene.Version))
+        if (FindMovedPoses() is not { } movedPosesById)
             _viewport.InvokeVoid(
                 "setBoxes",
                 JsonSerializer.Serialize(
@@ -93,6 +92,12 @@
                 GetHiddenIds());
         else
         {
+            if (movedPosesById.Count > 0)
+                _viewport.InvokeVoid(
+                    "moveBoxes",
+                    JsonSerializer.Serialize(
+                        movedPosesById,
+                        AppJsonContext.Default.DictionaryStringPose2d));
             if (_lastSyncedSelection != (Selection, Selection.Version))
                 _viewport.InvokeVoid(
                     "setSelection", Selection.SelectedIds, Selection.ActiveId);
@@ -100,7 +105,8 @@
                 _viewport.InvokeVoid("setVisibility", GetHiddenIds());
         }
 
-        // Which collider prisms hit others, sent only when that changes.
+        // Which collider prisms collide, and which towbars and aircraft are
+        // past their max angles, sent only when that changes.
         if (_lastCheckedScene != (Scene, Scene.Version, _monitor.Version))
         {
             var collisions = JsonSerializer.Serialize(
@@ -109,6 +115,11 @@
             if (collisions != _lastSyncedCollisions)
                 _viewport.InvokeVoid("setCollisions", collisions);
             _lastSyncedCollisions = collisions;
+
+            var limitViolations = _monitor.CheckArticulationLimits();
+            if (!limitViolations.SequenceEqual(_lastSyncedLimitViolations))
+                _viewport.InvokeVoid("setLimitViolations", [limitViolations]);
+            _lastSyncedLimitViolations = limitViolations;
         }
 
         if (_lastSyncedTool != Tool)
@@ -117,28 +128,59 @@
         // The drive handle of the active object's vehicle, if any, while
         // driving, sent only when that changes.
         if (_lastDrivenScene
-            != (Scene, Scene.Version, Selection.Version, Towing.Version, Tool))
+            != (Scene, Scene.Version, Selection.Version, _monitor.Version, Tool))
         {
-            var driveHandle = JsonSerializer.Serialize(
-                Tool == EditorTool.Drive
-                    ? Towing.GetDriveHandle(Scene, Selection.ActiveId)
-                    : null,
-                AppJsonContext.Default.DriveHandle);
+            var driveHandle = (
+                VehicleId: Selection.ActiveId,
+                Json: JsonSerializer.Serialize(
+                    Tool == EditorTool.Drive
+                        ? _monitor.GetDriveHandle(Scene, Selection.ActiveId)
+                        : null,
+                    AppJsonContext.Default.NullableDriveHandle));
             if (driveHandle != _lastSyncedDriveHandle)
-                _viewport.InvokeVoid("setDriveHandle", driveHandle);
+                _viewport.InvokeVoid(
+                    "setDriveHandle", driveHandle.VehicleId, driveHandle.Json);
             _lastSyncedDriveHandle = driveHandle;
         }
 
-        _lastSyncedScene = (Scene, Scene.Version);
+        _lastSyncedScene = (Scene, Scene.MembershipVersion);
+        _lastSyncedBoxes = Scene.Boxes;
         _lastSyncedSelection = (Selection, Selection.Version);
         _lastSyncedVisibility = (Visibility, Visibility.Version);
         _lastCheckedScene = (Scene, Scene.Version, _monitor.Version);
         _lastSyncedTool = Tool;
         _lastDrivenScene
-            = (Scene, Scene.Version, Selection.Version, Towing.Version, Tool);
+            = (Scene, Scene.Version, Selection.Version, _monitor.Version, Tool);
 
         if (firstRender)
             _viewport.InvokeVoid("drawWhenLoaded");
+
+        // The poses that changed since last synced, by box id, or null if more
+        // than poses did.
+        Dictionary<string, Pose2d>? FindMovedPoses()
+        {
+            if (_lastSyncedScene != (Scene, Scene.MembershipVersion))
+                return null;
+
+            Dictionary<string, Pose2d> movedPosesById = [];
+            for (var boxIndex = 0; boxIndex < Scene.Boxes.Length; boxIndex++)
+            {
+                var (box, lastBox)
+                    = (Scene.Boxes[boxIndex], _lastSyncedBoxes[boxIndex]);
+                if (ReferenceEquals(box, lastBox))
+                    continue;
+                if (box != lastBox with
+                    {
+                        Box = new(
+                            box.Box.Pose,
+                            lastBox.Box.HalfLength,
+                            lastBox.Box.HalfWidth)
+                    })
+                    return null;
+                movedPosesById[box.Id] = box.Box.Pose;
+            }
+            return movedPosesById;
+        }
 
         // A list, not an array, which would be passed as the params array.
         List<string> GetHiddenIds()
@@ -192,37 +234,38 @@
             }),
             (nameof(Transform), dragId));
 
-        StateHasChanged();
         return SceneChanged.InvokeAsync();
     }
 
     /// <summary>
-    /// Drives the active object's vehicle so its drive handle's tip follows
-    /// <paramref name="target"/>, in one step to undo with the rest of the drag
-    /// <paramref name="dragId"/>.
+    /// Drives the vehicle at <paramref name="vehicleId"/> by pulling its drive
+    /// handle, turned to <paramref name="handleAngle"/>, by
+    /// <paramref name="handleTravel"/>, in one step to undo with the rest of the
+    /// drag <paramref name="dragId"/>.
     /// </summary>
     [JSInvokable]
-    public Task Drive(int dragId, Point2d target)
+    public Task Drive(
+        int dragId,
+        string vehicleId,
+        double handleAngle,
+        double handleTravel)
     {
-        if (Selection.ActiveId is { } id)
-            History.Record(
-                () => Towing.Drive(Scene, id, target),
-                (nameof(Drive), dragId));
+        History.Record(
+            () => _monitor.Drive(Scene, vehicleId, handleAngle, handleTravel),
+            (nameof(Drive), dragId));
 
-        StateHasChanged();
         return SceneChanged.InvokeAsync();
     }
 
     /// <summary>
     /// Sets the point of the model at <paramref name="url"/> that is drawn at
-    /// its box's center, once the model loads, so tugs couple from there.
+    /// its box's center, once the model loads, so tugs connect from there.
     /// </summary>
     [JSInvokable]
     public Task SetModelBoundsCenter(string url, Point2d boundsCenter)
     {
-        Towing.SetBoundsCenter(url, boundsCenter);
+        _monitor.SetBoundsCenter(url, boundsCenter);
         Scene.ApplyRules();
-        StateHasChanged();
         return SceneChanged.InvokeAsync();
     }
 
@@ -233,23 +276,18 @@
     /// </summary>
     /// <remarks>
     /// The <paramref name="serializedPrisms"/> are as
-    /// <see cref="ConvexPrismSerializer"/> serializes them. The model point
-    /// <paramref name="boundsCenter"/> is drawn at its box's center.
+    /// <see cref="ConvexPrismSerializer"/> serializes them.
     /// </remarks>
     [JSInvokable]
-    public async Task<string> SetModelCollider(
-        string url,
-        byte[] serializedPrisms,
-        Point2d boundsCenter)
+    public async Task<string> SetModelCollider(string url, byte[] serializedPrisms)
     {
         var collider = new CompoundShape(
         [
             .. ConvexPrismSerializer.Deserialize(
                 MemoryMarshal.Cast<byte, double>(serializedPrisms))
         ]);
-        _monitor.SetModel(url, collider, boundsCenter);
+        _monitor.SetCollider(url, collider);
         Scene.ApplyRules();
-        StateHasChanged();
         await SceneChanged.InvokeAsync();
         return JsonSerializer.Serialize(
             new ColliderShapes(collider.Prisms, collider.BoundingCylinders),

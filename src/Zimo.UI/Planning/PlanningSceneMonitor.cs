@@ -1,52 +1,238 @@
+using System.Runtime.InteropServices;
 using Zimo.Core.Numerics;
 using Zimo.Planning;
 using Zimo.Planning.CollisionDetection;
+using Zimo.Planning.Vehicles;
+using Zimo.UI.Editing;
 using Zimo.Visualization;
+using Zimo.Visualization.Primitives;
 
 namespace Zimo.UI.Planning;
 
-/// <summary>Keeps a planning scene as the editor's scene is.</summary>
-/// <remarks>Based on MoveIt's PlanningSceneMonitor.</remarks>
+/// <summary>
+/// Keeps a planning scene as the editor's scene is, connects its tugs to the
+/// aircraft they are near, and drives its vehicles by hand.
+/// </summary>
+/// <remarks>
+/// Model URLs identify vehicles. Moving a tug beyond capture range releases it.
+/// Based on MoveIt's PlanningSceneMonitor, Unreal sockets and Gazebo detachable
+/// joints.
+/// </remarks>
 internal sealed class PlanningSceneMonitor
 {
     private readonly PlanningScene _planningScene = new();
 
-    private readonly Dictionary<
-        string,
-        (CompoundShape Collider, Point2d BoundsCenter)> _modelsByUrl
+    // An object drawing one of these models is that vehicle, as its url names
+    // the model's content.
+    private readonly Dictionary<string, VehicleDescription<TugInfo>>
+        _tugDescriptionsByUrl
+        = LoadDescriptions(
+            VehicleDescriptionLoader.LoadTugDescription,
+            "lektro_ap8800sda_ez",
+            "mototok_twin_7500_ng",
+            "eagle_ett_12");
+    private readonly Dictionary<string, VehicleDescription<AircraftInfo>>
+        _aircraftDescriptionsByUrl
+        = LoadDescriptions(
+            VehicleDescriptionLoader.LoadAircraftDescription,
+            "cessna_172",
+            "dassault_falcon_7x",
+            "pilatus_pc_24",
+            "piper_pa_23_250");
+
+    private readonly Dictionary<string, Point2d> _boundsCentersByUrl
+        = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CompoundShape> _collidersByUrl
         = new(StringComparer.Ordinal);
 
-    /// <summary>Incremented when a model is set.</summary>
+    /// <summary>
+    /// Incremented when a model's bounds center or collider is set.
+    /// </summary>
     public long Version { get; private set; }
 
     /// <summary>
-    /// Sets the collider of the model at <paramref name="url"/>, in the model's
-    /// frame, and the point of that frame drawn at its box's center.
+    /// Sets the point of the frame of the model at <paramref name="url"/> that
+    /// is drawn at its box's center. Until set, the model's vehicles stay put.
     /// </summary>
-    public void SetModel(string url, CompoundShape collider, Point2d boundsCenter)
+    public void SetBoundsCenter(string url, Point2d boundsCenter)
     {
-        _modelsByUrl[url] = (collider, boundsCenter);
+        _boundsCentersByUrl[url] = boundsCenter;
         Version++;
     }
 
     /// <summary>
-    /// Replaces the planning scene with what collides in
-    /// <paramref name="scene"/>. A scene rule.
+    /// Sets the collider of the model at <paramref name="url"/>, in the model's
+    /// frame.
+    /// </summary>
+    public void SetCollider(string url, CompoundShape collider)
+    {
+        _collidersByUrl[url] = collider;
+        if (_tugDescriptionsByUrl.TryGetValue(url, out var tugDescription))
+            _tugDescriptionsByUrl[url]
+                = tugDescription with { CollisionShape = collider };
+        if (_aircraftDescriptionsByUrl.TryGetValue(
+            url, out var aircraftDescription))
+            _aircraftDescriptionsByUrl[url]
+                = aircraftDescription with { CollisionShape = collider };
+        Version++;
+    }
+
+    /// <summary>
+    /// Moves each tug near a towed gear onto it, with its parts, sets each
+    /// tug's towbar, if any, as a child part, and replaces the planning scene
+    /// with what <paramref name="scene"/> then holds. A scene rule.
     /// </summary>
     public void Update(Scene scene)
     {
+        List<Tug> tugs = [];
+        List<Aircraft> aircraft = [];
+        List<Point2d> towedGears = [];
+        HashSet<string> vehicleColliderIds = new(StringComparer.Ordinal);
+        foreach (var box in scene.Boxes)
+        {
+            if (box.Style is not
+                {
+                    Model: { OriginalString: var url },
+                    Display: ModelDisplayMode.Mesh
+                }
+                || !_boundsCentersByUrl.TryGetValue(url, out var boundsCenter))
+                continue;
+
+            var colliderId = GetColliderId(box.Id);
+            var modelPose = box.GetModelPose(boundsCenter);
+            if (_tugDescriptionsByUrl.TryGetValue(url, out var tugDescription))
+                tugs.Add(new(
+                    box.Id,
+                    WithColliderAt(colliderId, tugDescription),
+                    tugDescription.GetVehiclePose(modelPose)));
+            else if (_aircraftDescriptionsByUrl.TryGetValue(
+                url, out var aircraftDescription))
+            {
+                var pose = aircraftDescription.GetVehiclePose(modelPose);
+                aircraft.Add(new(
+                    box.Id,
+                    WithColliderAt(colliderId, aircraftDescription),
+                    pose));
+                towedGears.Add(aircraftDescription.Info.GetCouplingPoint(pose));
+            }
+            else
+                continue;
+            vehicleColliderIds.Add(colliderId);
+        }
+
+        List<BoxPrimitive> boxes = [];
+        for (var tugIndex = 0; tugIndex < tugs.Count; tugIndex++)
+        {
+            var tug = tugs[tugIndex];
+            var connectedTug = tugs[tugIndex] = Connect(tug);
+            // Unless only rounding would move it.
+            if (!IsNear(connectedTug.Pose, tug.Pose))
+                boxes.AddRange(MoveTug(
+                    scene, tug, connectedTug.Pose, connectedTug.TowbarAngle));
+            else if (CreateTowbar(
+                    tug, connectedTug.Pose, connectedTug.TowbarAngle)
+                    is { } towbar
+                && !IsDrawn(towbar))
+                boxes.Add(towbar);
+        }
+        scene.SetBoxes(CollectionsMarshal.AsSpan(boxes));
+
         List<CollisionObject> collisionObjects = [];
         foreach (var box in scene.Boxes)
-            // Only prisms collide, since only they have heights, and a model on
-            // a flat box is not drawn.
-            if (box.Style is { Model: { } url, Display: ModelDisplayMode.Prisms }
-                && box.Box is { HalfLength: > 0, HalfWidth: > 0 }
-                && _modelsByUrl.TryGetValue(url.OriginalString, out var model))
+            if (IsCollider(box)
+                && !vehicleColliderIds.Contains(box.Id)
+                && _collidersByUrl.TryGetValue(
+                    box.Style.Model!.OriginalString, out var collider))
                 collisionObjects.Add(new(
                     box.Id,
-                    model.Collider,
-                    box.GetModelPose(model.BoundsCenter)));
-        _planningScene.Update(collisionObjects);
+                    collider,
+                    box.GetModelPose(
+                        _boundsCentersByUrl[box.Style.Model.OriginalString])));
+        _planningScene.Update(collisionObjects, tugs, aircraft);
+
+        // Only prisms collide, since only they have heights, and a model on a
+        // flat box is not drawn.
+        static bool IsCollider(BoxPrimitive box)
+            => box is
+            {
+                Style: { Model: not null, Display: ModelDisplayMode.Prisms },
+                Box: { HalfLength: > 0, HalfWidth: > 0 }
+            };
+
+        VehicleDescription<TInfo> WithColliderAt<TInfo>(
+            string colliderId,
+            VehicleDescription<TInfo> description)
+            => scene.TryGetBox(colliderId, out var collider)
+                && IsCollider(collider)
+                    ? description
+                    : description with { CollisionShape = null };
+
+        // To the nearest towed gear that its hitch, or its towbar's far end, is
+        // near. That end lies where its part does, or straight behind, as it
+        // trails while unconnected.
+        Tug Connect(Tug tug)
+        {
+            // How near a towed gear a coupling point snaps onto it, in meters.
+            const double CaptureDistance = 0.5;
+
+            var info = tug.Description.Info;
+            var straightCouplingPoint = info.GetCouplingPoint(tug.Pose, 0);
+            var couplingPoint
+                = scene.TryGetBox(GetTowbarId(tug.Id), out var towbar)
+                    ? info.GetCouplingPoint(
+                        tug.Pose,
+                        tug.Pose.Theta - towbar.Box.Pose.Theta)
+                    : straightCouplingPoint;
+            Aircraft? towedAircraft = null;
+            var nearestDistance = CaptureDistance;
+            for (
+                var aircraftIndex = 0;
+                aircraftIndex < aircraft.Count;
+                aircraftIndex++)
+            {
+                var towedGear = towedGears[aircraftIndex];
+                var distance = Math.Min(
+                    Point2d.Distance(couplingPoint, towedGear),
+                    Point2d.Distance(straightCouplingPoint, towedGear));
+                if (distance <= nearestDistance)
+                    (nearestDistance, towedAircraft)
+                        = (distance, aircraft[aircraftIndex]);
+            }
+            if (towedAircraft is null)
+                return tug;
+
+            var state = new ArticulatedVehicle(info, towedAircraft.Description.Info)
+                .Connect(tug.Pose, towedAircraft.Pose);
+            return tug with
+            {
+                Pose = state.TugPose,
+                TowbarAngle = state.TowbarAngle,
+                TowedAircraftId = towedAircraft.Id
+            };
+        }
+
+        bool IsDrawn(BoxPrimitive candidate)
+            => scene.TryGetBox(candidate.Id, out var current)
+                && current == candidate with
+                {
+                    Box = new(
+                        current.Box.Pose,
+                        candidate.Box.HalfLength,
+                        candidate.Box.HalfWidth)
+                }
+                && IsNear(current.Box.Pose, candidate.Box.Pose);
+
+        static bool IsNear(Pose2d pose, Pose2d otherPose)
+        {
+            // Rounding, in meters and radians, so reconnecting a connected tug
+            // changes nothing.
+            const double LinearSlop = 1e-9;
+            const double AngularSlop = 1e-9;
+
+            return Math.Abs(pose.X - otherPose.X) <= LinearSlop
+                && Math.Abs(pose.Y - otherPose.Y) <= LinearSlop
+                && Math.Abs(pose.Theta - otherPose.Theta) <= AngularSlop;
+        }
     }
 
     /// <summary>
@@ -54,5 +240,338 @@ internal sealed class PlanningSceneMonitor
     /// that intersect another object's.
     /// </summary>
     public IReadOnlyDictionary<string, int[]> CheckCollision()
-        => _planningScene.CheckCollision().CollidingPrismIndicesById;
+        => _planningScene.CheckCollision().CollidingPrismIndicesById.ToDictionary(
+            collision => _planningScene.CollisionObjectsById.ContainsKey(
+                collision.Key)
+                    ? collision.Key
+                    : GetColliderId(collision.Key),
+            collision => collision.Value);
+
+    /// <summary>
+    /// Finds the ids of the towbars and aircraft past their max angles.
+    /// </summary>
+    public string[] CheckArticulationLimits()
+    {
+        List<string> ids = [];
+        foreach (var tug in _planningScene.TugsById.Values)
+        {
+            if (tug.TowedAircraftId is not { } aircraftId)
+                continue;
+
+            var aircraft = _planningScene.AircraftById[aircraftId];
+            if (!tug.Description.Info.IsTowbarAngleWithinLimits(tug.TowbarAngle))
+                ids.Add(GetTowbarId(tug.Id));
+            if (!aircraft.Description.Info.IsTowingAngleWithinLimits(
+                tug.ComputeTowingAngle(aircraft)))
+                ids.Add(aircraftId);
+        }
+        return [.. ids];
+    }
+
+    /// <summary>
+    /// Gets the drive handle of the vehicle at <paramref name="vehicleId"/> or
+    /// that it is part of, if any. For an aircraft, this is the tug connected to
+    /// it, if any.
+    /// </summary>
+    public DriveHandle? GetDriveHandle(Scene scene, string? vehicleId)
+    {
+        // An aircraft's drive handle's length, in meters, about a connected
+        // Mototok TWIN 7500's.
+        const double AircraftDriveHandleLength = 5.2;
+
+        if (!TryFindDrivenVehicle(vehicleId, out var tug, out var aircraft))
+            return null;
+
+        if (tug is null)
+        {
+            var aircraftInfo = aircraft!.Description.Info;
+            var towedGear = aircraftInfo.GetCouplingPoint(aircraft.Pose);
+            return new(
+                new(towedGear.X, towedGear.Y, aircraft.Pose.Theta),
+                AircraftDriveHandleLength,
+                -aircraftInfo.MaxTowingAngle,
+                aircraftInfo.MaxTowingAngle,
+                false);
+        }
+
+        var info = tug.Description.Info;
+        // From where it holds the towed gear, or would.
+        var (x, y) = info.GetCouplingPoint(tug.Pose, tug.TowbarAngle);
+        var isAckermann = info.MotionModel == MotionModel.Ackermann;
+        // A differential-drive tug rotates in place, any way, or while
+        // connected, as far as the articulation angle that it turns stays
+        // within its limit.
+        var (minAngle, maxAngle) = isAckermann
+            ? (-info.MaxSteerAngle, info.MaxSteerAngle)
+            : (-Math.PI, Math.PI);
+        if (!isAckermann && aircraft is not null)
+        {
+            var (articulationAngle, maxArticulationAngle)
+                = info.MaxTowbarAngle is { } maxTowbarAngle
+                    ? (Pose2d.NormalizeAngle(tug.TowbarAngle), maxTowbarAngle)
+                    : (
+                        tug.ComputeTowingAngle(aircraft),
+                        aircraft.Description.Info.MaxTowingAngle);
+            (minAngle, maxAngle) = (
+                Math.Clamp(
+                    -maxArticulationAngle - articulationAngle, -Math.PI, 0),
+                Math.Clamp(
+                    maxArticulationAngle - articulationAngle, 0, Math.PI));
+        }
+        return new(
+            new(x, y, tug.Pose.Theta),
+            GetDriveHandleLength(scene, tug),
+            minAngle,
+            maxAngle,
+            !isAckermann);
+    }
+
+    /// <summary>
+    /// Drives the vehicle at <paramref name="vehicleId"/>, as
+    /// <see cref="GetDriveHandle"/> finds it, by pulling its drive handle, as a
+    /// step of a drag.
+    /// </summary>
+    /// <param name="scene">The scene that holds the vehicle.</param>
+    /// <param name="vehicleId">The id of the vehicle or of a part of it.</param>
+    /// <param name="handleAngle">
+    /// The handle's angle from straight ahead, in radians, within its range.
+    /// </param>
+    /// <param name="handleTravel">
+    /// How far the handle is pulled, in meters, negative to push.
+    /// </param>
+    /// <remarks>
+    /// Follows the vehicle's motion model. An Ackermann tug rolls along the arc
+    /// that its steering sets, a differential-drive tug rotates in place, then
+    /// rolls straight, and an aircraft alone rolls about its main gear as its
+    /// towed gear rolls along the handle, at a towing angle. A connected tug
+    /// holds an articulation angle at its limit, steering as little as needed
+    /// within its own, as a driver would, and from past one, where the gizmo
+    /// can leave it, moves no further past.
+    /// </remarks>
+    public void Drive(
+        Scene scene,
+        string vehicleId,
+        double handleAngle,
+        double handleTravel)
+    {
+        // The longest move of a drive handle's tip integrated at once, in
+        // meters, well within RK4's half-millimeter accuracy at half-meter
+        // steps.
+        const double MaxDriveStep = 0.1;
+
+        if (!TryFindDrivenVehicle(vehicleId, out var tug, out var aircraft))
+            return;
+
+        if (tug is null)
+        {
+            // As the towed gear leads, at a towing angle, as the chain model's
+            // leading unit.
+            var movedPose = aircraft!.Pose.MoveAlongArc(
+                handleTravel * Math.Cos(handleAngle),
+                handleTravel * Math.Sin(handleAngle)
+                    / aircraft.Description.Info.Wheelbase);
+            scene.SetBoxes(
+                [.. MoveSubtree(scene, aircraft.Id, aircraft.Pose, movedPose)]);
+            return;
+        }
+
+        // Along the arc that its steering sets, or rotating in place to the
+        // angle, then straight.
+        var info = tug.Description.Info;
+        var (rotation, turn) = info.MotionModel == MotionModel.Ackermann
+            ? (0.0, handleTravel * info.ComputeCurvature(handleAngle))
+            : (handleAngle, 0.0);
+        if (aircraft is null)
+        {
+            var movedPose = tug.Pose
+                .MoveAlongArc(0, rotation)
+                .MoveAlongArc(handleTravel, turn);
+            scene.SetBoxes([.. MoveTug(scene, tug, movedPose, 0)]);
+            return;
+        }
+
+        var vehicle = new ArticulatedVehicle(info, aircraft.Description.Info);
+        var handleLength = GetDriveHandleLength(scene, tug);
+        var state = new ArticulatedVehicleState(
+            tug.Pose, tug.ComputeTowingAngle(aircraft), tug.TowbarAngle);
+        // From the state too, so it turns no full turn from the pose after.
+        var aircraftPose = vehicle.GetAircraftPose(state);
+        if (rotation != 0)
+            PropagateWithinLimits(0, rotation);
+        if (handleTravel != 0)
+            PropagateWithinLimits(handleTravel, turn);
+        scene.SetBoxes(
+        [
+            .. MoveTug(scene, tug, state.TugPose, state.TowbarAngle),
+            .. MoveSubtree(
+                scene,
+                aircraft.Id,
+                aircraftPose,
+                vehicle.GetAircraftPose(state))
+        ]);
+
+        // Advances the state along an arc, in steps that move the handle's tip
+        // at most MaxDriveStep, each turning as near the turn as the vehicle's
+        // limits allow, up to where none does.
+        void PropagateWithinLimits(double arcTravel, double arcTurn)
+        {
+            var stepCount = Math.Max(
+                (int)Math.Ceiling(
+                    Math.Max(Math.Abs(arcTravel), handleLength * Math.Abs(arcTurn))
+                        / MaxDriveStep),
+                1);
+            var duration = 1.0 / stepCount;
+            var isWithinLimits = vehicle.AreArticulationAnglesWithinLimits(state);
+            for (var stepIndex = 0; stepIndex < stepCount; stepIndex++)
+            {
+                if (vehicle.LimitYawRate(state, duration, arcTravel, arcTurn)
+                    is not { } yawRate)
+                    break;
+
+                var nextState = vehicle.Propagate(
+                    state, duration, arcTravel, yawRate, yawRate, yawRate);
+                var isNextWithinLimits
+                    = vehicle.AreArticulationAnglesWithinLimits(nextState);
+                if (isWithinLimits && !isNextWithinLimits)
+                    break;
+                (state, isWithinLimits) = (nextState, isNextWithinLimits);
+            }
+        }
+    }
+
+    // The descriptions of the vehicles' packages, embedded in this assembly, by
+    // their models' urls.
+    private static Dictionary<string, VehicleDescription<TInfo>>
+        LoadDescriptions<TInfo>(
+            Func<string, string, VehicleDescription<TInfo>> load,
+            params string[] vehicleNames)
+    {
+        return vehicleNames
+            .Select(name => load(
+                ReadResource($"{name}_description/vehicle_info.param.yaml"),
+                ReadResource($"{name}_description/vehicle.urdf")))
+            .ToDictionary(
+                description => description.VisualMeshFilename,
+                StringComparer.Ordinal);
+
+        static string ReadResource(string name)
+        {
+            using var reader = new StreamReader(
+                typeof(PlanningSceneMonitor).Assembly
+                    .GetManifestResourceStream(name)!);
+            return reader.ReadToEnd();
+        }
+    }
+
+    private static string GetColliderId(string vehicleId)
+        => $"{vehicleId}/{SceneExtensions.PrismsPath}";
+
+    private static string GetTowbarId(string tugId) => $"{tugId}/towbar";
+
+    // A tug's drive handle's length, in meters.
+    private static double GetDriveHandleLength(Scene scene, Tug tug)
+    {
+        // In tug lengths, past its towbar, if any.
+        const double DriveHandleToTugLengthRatio = 2;
+
+        return DriveHandleToTugLengthRatio * 2 * scene[tug.Id].Box.HalfLength
+            + (tug.Description.Info.TowbarLength ?? 0);
+    }
+
+    // A tug's towbar part, if any, from its hitch at the towbar angle.
+    private static BoxPrimitive? CreateTowbar(
+        Tug tug,
+        Pose2d tugPose,
+        double towbarAngle)
+    {
+        // The tube's width, in meters, and its gray.
+        const double TowbarWidth = 0.15;
+        const uint TowbarColor = 0x89939f;
+
+        var info = tug.Description.Info;
+        return info.TowbarLength is { } towbarLength
+            ? new(
+                GetTowbarId(tug.Id),
+                new(
+                    info.GetTowbarPose(tugPose, towbarAngle),
+                    towbarLength / 2,
+                    TowbarWidth / 2),
+                new(TowbarColor, FillMode.Solid))
+            : null;
+    }
+
+    // The object at id, with its parts, moved rigidly as a pose moves from
+    // before to after.
+    private static List<BoxPrimitive> MoveSubtree(
+        Scene scene,
+        string id,
+        Pose2d before,
+        Pose2d after)
+    {
+        List<BoxPrimitive> movedBoxes = [];
+        foreach (var box in scene.Boxes)
+            if (box.Id.StartsWith(id, StringComparison.Ordinal)
+                && ScenePath.GetAncestorsAndSelf(box.Id).Contains(id))
+                movedBoxes.Add(box with
+                {
+                    Box = new(
+                        box.Box.Pose.MoveWith(before, after),
+                        box.Box.HalfLength,
+                        box.Box.HalfWidth)
+                });
+        return movedBoxes;
+    }
+
+    // A tug's boxes as its base link moves to a pose. Its own is built from its
+    // angle, as storage reads it back, and its towbar, if any, from the towbar
+    // angle, so it stays on the gear that it holds.
+    private List<BoxPrimitive> MoveTug(
+        Scene scene,
+        Tug tug,
+        Pose2d movedPose,
+        double towbarAngle)
+    {
+        var movedBoxes = MoveSubtree(scene, tug.Id, tug.Pose, movedPose);
+        var modelPose = movedPose.TransformPose(tug.Description.VisualMeshOrigin);
+        var (x, y) = modelPose.TransformPoint(
+            _boundsCentersByUrl[tug.Description.VisualMeshFilename]);
+        var box = scene[tug.Id];
+        // Set after, and so over, those moved rigidly.
+        movedBoxes.Add(box with
+        {
+            Box = new(
+                new(x, y, modelPose.Theta),
+                box.Box.HalfLength,
+                box.Box.HalfWidth)
+        });
+        if (CreateTowbar(tug, movedPose, towbarAngle) is { } towbar)
+            movedBoxes.Add(towbar);
+        return movedBoxes;
+    }
+
+    // The vehicle at an id or that it is part of, as a tug, with the aircraft
+    // connected to it, if any, or else as an aircraft alone.
+    private bool TryFindDrivenVehicle(
+        string? id,
+        out Tug? tug,
+        out Aircraft? aircraft)
+    {
+        (tug, aircraft) = (null, null);
+        var (tugsById, aircraftById)
+            = (_planningScene.TugsById, _planningScene.AircraftById);
+        var vehicleId = id is null
+            ? null
+            : ScenePath.GetAncestorsAndSelf(id).FirstOrDefault(
+                pathId => tugsById.ContainsKey(pathId)
+                    || aircraftById.ContainsKey(pathId));
+        if (vehicleId is null)
+            return false;
+
+        tug = tugsById.GetValueOrDefault(vehicleId)
+            ?? tugsById.Values.FirstOrDefault(
+                candidate => candidate.TowedAircraftId == vehicleId);
+        aircraft = aircraftById.GetValueOrDefault(
+            tug?.TowedAircraftId ?? vehicleId);
+        return true;
+    }
 }

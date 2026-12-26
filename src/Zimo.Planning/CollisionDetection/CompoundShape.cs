@@ -134,19 +134,31 @@ public sealed class CompoundShape
     }
 
     /// <summary>
-    /// Collects indices of intersecting prisms in both shapes at their specified poses.
+    /// Collects the indices of intersecting prisms in both shapes.
     /// </summary>
+    /// <param name="pose">The pose of this shape.</param>
+    /// <param name="other">The shape to test against.</param>
+    /// <param name="otherPose">The pose of the other shape.</param>
+    /// <param name="collidingPrismIndices">
+    /// The set that receives intersecting prism indices for this shape.
+    /// </param>
+    /// <param name="otherCollidingPrismIndices">
+    /// The set that receives intersecting prism indices for the other shape.
+    /// </param>
+    /// <param name="ignoredOtherPrismIndices">
+    /// The prism indices to skip in the other shape, or
+    /// <see langword="null"/> to test all prisms.
+    /// </param>
     /// <remarks>
-    /// Touching prisms count as intersecting. Adds indices to
-    /// <paramref name="hitPrismIndices"/> and
-    /// <paramref name="otherHitPrismIndices"/> without clearing them.
+    /// Touching counts as intersection. Both sets retain their existing entries.
     /// </remarks>
     public void FindIntersections(
         Pose2d pose,
         CompoundShape other,
         Pose2d otherPose,
-        HashSet<int> hitPrismIndices,
-        HashSet<int> otherHitPrismIndices)
+        HashSet<int> collidingPrismIndices,
+        HashSet<int> otherCollidingPrismIndices,
+        IReadOnlySet<int>? ignoredOtherPrismIndices = null)
     {
         if (_boundingCylinders.Length == 0 || other._boundingCylinders.Length == 0)
             return;
@@ -174,12 +186,13 @@ public sealed class CompoundShape
             {
                 var prismIndex = _prismIndices[nodeIndex];
                 var otherPrismIndex = other._prismIndices[otherNodeIndex];
-                if (Prisms[prismIndex].Footprint.Intersects(
-                    other.Prisms[otherPrismIndex].Footprint,
-                    relativePose))
+                if (ignoredOtherPrismIndices?.Contains(otherPrismIndex) != true
+                    && Prisms[prismIndex].Footprint.Intersects(
+                        other.Prisms[otherPrismIndex].Footprint,
+                        relativePose))
                 {
-                    hitPrismIndices.Add(prismIndex);
-                    otherHitPrismIndices.Add(otherPrismIndex);
+                    collidingPrismIndices.Add(prismIndex);
+                    otherCollidingPrismIndices.Add(otherPrismIndex);
                 }
                 continue;
             }

@@ -97,7 +97,22 @@
     private ElementReference _host;
     private ElementReference _fileInput;
     private IJSInProcessObjectReference? _toolbar;
+    // Null at first, as Blazor renders first without asking ShouldRender.
+    private (bool HasSelection, EditorTool Tool, bool CanUndo, bool CanRedo)?
+        _lastRenderedState;
     private bool _isDisposed;
+
+    protected override bool ShouldRender()
+    {
+        var state = (
+            Selection.SelectedIds.Count > 0,
+            Tool,
+            History.CanUndo,
+            History.CanRedo);
+        var isChanged = state != _lastRenderedState;
+        _lastRenderedState = state;
+        return isChanged;
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

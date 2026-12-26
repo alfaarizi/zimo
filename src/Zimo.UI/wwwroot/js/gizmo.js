@@ -1,8 +1,9 @@
 import * as THREE from './three.js';
 import { getNormalizedPointer } from './picking.js';
 
-const FLOOR_PLANE = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
-const HIGHLIGHT_COLOR = 0xffb300;
+export const FLOOR_PLANE = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+// Amber, apart from the axis colors.
+export const HIGHLIGHT_COLOR = 0xffb300;
 
 /**
  * Handles, in world units, to move along X or Y, move in XY and turn about Z.

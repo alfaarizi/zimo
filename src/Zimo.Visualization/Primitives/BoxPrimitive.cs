@@ -2,7 +2,7 @@ using Zimo.Core.Numerics;
 
 namespace Zimo.Visualization.Primitives;
 
-public readonly record struct BoxPrimitive(
+public sealed record BoxPrimitive(
     string Id,
     Obb2d Box,
     VisualStyle Style)

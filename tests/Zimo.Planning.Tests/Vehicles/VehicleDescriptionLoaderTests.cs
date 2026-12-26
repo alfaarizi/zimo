@@ -21,6 +21,15 @@ public class VehicleDescriptionLoaderTests
               <geometry><mesh filename="model.glb"/></geometry>
             </visual>
           </link>
+          <link name="towed_gear">
+            <collision>
+              <origin xyz="0 0 0.5"/>
+              <geometry><cylinder radius="0.6" length="1.2"/></geometry>
+            </collision>
+          </link>
+          <joint name="towed_gear_joint" type="fixed">
+            <origin xyz="10 0.1 0.2"/>
+          </joint>
         </robot>
         """;
 
@@ -50,6 +59,45 @@ public class VehicleDescriptionLoaderTests
         => Assert.Equal(
             new AircraftInfo(wheelbase, maxTowingAngle),
             Playground.LoadAircraft(aircraftName).Info);
+
+    [Theory]
+    [InlineData("cessna_172", 0.6, 0.7)]
+    [InlineData("dassault_falcon_7x", 0.6, 1.1)]
+    [InlineData("pilatus_pc_24", 0.6, 1.35)]
+    [InlineData("piper_pa_23_250", 0.35, 0.8)]
+    public void LoadAircraftDescription_Package_HasItsTowedGear(
+        string aircraftName,
+        double radius,
+        double maxZ)
+    {
+        var description = Playground.LoadAircraft(aircraftName);
+
+        var towedGear = description.TowedGear!.Value;
+        Assert.Equal(
+            description.Info.GetCouplingPoint(default), towedGear.Footprint.Center);
+        Assert.Equal(radius, towedGear.Footprint.Radius);
+        // Under the lowest prisms, which reach a voxel's half below the floor.
+        Assert.Equal(-0.05, towedGear.MinZ, 1e-12);
+        Assert.Equal(maxZ, towedGear.MaxZ, 1e-12);
+    }
+
+    [Fact]
+    public void LoadAircraftDescription_TowedGearLink_IsPlacedByItsJoint()
+    {
+        var towedGear = VehicleDescriptionLoader
+            .LoadAircraftDescription(AircraftYaml, Urdf)
+            .TowedGear!.Value;
+
+        Assert.Equal(new(new(10, 0.1), 0.6), towedGear.Footprint);
+        Assert.Equal(0.1, towedGear.MinZ, 1e-12);
+        Assert.Equal(1.3, towedGear.MaxZ, 1e-12);
+    }
+
+    [Fact]
+    public void LoadAircraftDescription_WithoutTowedGear_Throws()
+        => Assert.Throws<FormatException>(
+            () => VehicleDescriptionLoader.LoadAircraftDescription(
+                AircraftYaml, Urdf.Replace("cylinder", "box")));
 
     [Fact]
     public void LoadAircraftDescription_TurnedMesh_ReadsItsUrlAndOrigin()

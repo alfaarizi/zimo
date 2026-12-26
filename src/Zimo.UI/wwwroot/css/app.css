@@ -6,15 +6,17 @@
   min-height: 100%;
 }
 
-/* The scene tree's width, shared by the workspace and its skeleton. */
+/* The scene tree's width, shared by the workspace and its skeleton, and the
+   viewport's background, which viewport.js reads. */
 :root {
   --tree-width: 240px;
+  --viewport-color: #2b3440;
 }
 
 /* The viewport's, so its edges stay that color while resizing. Outranks
    Fluent UI's body rule, which loads later. */
 html body {
-  background-color: #2b3440;
+  background-color: var(--viewport-color);
 }
 
 #main-menu {
@@ -101,7 +103,7 @@ html body {
   z-index: 999;
   display: grid;
   grid-template: 44px 1fr / var(--tree-width) 1fr;
-  background-color: #2b3440;
+  background-color: var(--viewport-color);
   font-family: "Segoe UI", "Segoe UI Web (West European)", -apple-system,
     BlinkMacSystemFont, Roboto, "Helvetica Neue", sans-serif;
 }

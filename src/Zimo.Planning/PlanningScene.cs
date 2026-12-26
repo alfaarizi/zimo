@@ -1,30 +1,89 @@
 using System.Collections.ObjectModel;
+using Zimo.Core.Numerics;
 using Zimo.Planning.CollisionDetection;
+using Zimo.Planning.Vehicles;
 
 namespace Zimo.Planning;
 
-/// <summary>Represents the world in motion planning.</summary>
+/// <summary>
+/// Represents the obstacles, tugs, and aircraft in a planning scene.
+/// </summary>
 /// <remarks>Based on MoveIt's PlanningScene.</remarks>
 public sealed class PlanningScene
 {
     private readonly CollisionEnvironment _collisionEnvironment = new();
 
-    /// <summary>Gets the collision objects by ID.</summary>
+    /// <summary>Gets the obstacles by ID.</summary>
     public IReadOnlyDictionary<string, CollisionObject> CollisionObjectsById
     {
         get;
         private set;
     } = ReadOnlyDictionary<string, CollisionObject>.Empty;
 
-    /// <summary>Replaces all collision objects in the scene.</summary>
-    /// <param name="collisionObjects">The new set of collision objects.</param>
-    public void Update(IEnumerable<CollisionObject> collisionObjects)
-        => CollisionObjectsById = collisionObjects.ToDictionary(
+    /// <summary>Gets the tugs by ID.</summary>
+    public IReadOnlyDictionary<string, Tug> TugsById
+    {
+        get;
+        private set;
+    } = ReadOnlyDictionary<string, Tug>.Empty;
+
+    /// <summary>Gets the aircraft by ID.</summary>
+    public IReadOnlyDictionary<string, Aircraft> AircraftById
+    {
+        get;
+        private set;
+    } = ReadOnlyDictionary<string, Aircraft>.Empty;
+
+    /// <summary>Replaces all obstacles, tugs, and aircraft in the scene.</summary>
+    /// <param name="collisionObjects">The new set of obstacles.</param>
+    /// <param name="tugs">
+    /// The new set of tugs. Each towed aircraft is in <paramref name="aircraft"/>.
+    /// </param>
+    /// <param name="aircraft">The new set of aircraft.</param>
+    public void Update(
+        IEnumerable<CollisionObject> collisionObjects,
+        IEnumerable<Tug> tugs,
+        IEnumerable<Aircraft> aircraft)
+    {
+        CollisionObjectsById = collisionObjects.ToDictionary(
             collisionObject => collisionObject.Id,
             StringComparer.Ordinal);
+        TugsById = tugs.ToDictionary(tug => tug.Id, StringComparer.Ordinal);
+        AircraftById = aircraft.ToDictionary(
+            oneAircraft => oneAircraft.Id,
+            StringComparer.Ordinal);
+    }
 
     /// <summary>Checks for collisions between objects in the scene.</summary>
-    /// <returns>The colliding objects and their intersecting prisms.</returns>
+    /// <returns>The intersecting prism indices for each colliding object.</returns>
+    /// <remarks>A tug may touch its towed aircraft's towed gear prisms.</remarks>
     public CollisionResult CheckCollision()
-        => _collisionEnvironment.CheckCollision(CollisionObjectsById.Values);
+    {
+        List<CollisionObject> collisionObjects = [.. CollisionObjectsById.Values];
+        foreach (var (id, description, pose, _, aircraftId) in TugsById.Values)
+            if (CreateCollisionObject(id, description, pose) is { } tug)
+                collisionObjects.Add(aircraftId is null
+                    ? tug
+                    : tug with
+                    {
+                        TouchLinkObjectId = aircraftId,
+                        TouchLinkPrismIndices = AircraftById[aircraftId]
+                            .Description.TowedGearPrismIndices
+                    });
+        foreach (var (id, description, pose) in AircraftById.Values)
+            if (CreateCollisionObject(id, description, pose) is { } aircraft)
+                collisionObjects.Add(aircraft);
+        return _collisionEnvironment.CheckCollision(collisionObjects);
+
+        static CollisionObject? CreateCollisionObject<TInfo>(
+            string id,
+            VehicleDescription<TInfo> description,
+            Pose2d pose)
+            => description.CollisionShape is { } shape
+                ? new(
+                    id,
+                    shape,
+                    pose.TransformPose(description.VisualMeshOrigin))
+                : null;
+    }
 }

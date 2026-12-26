@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Zimo.Visualization;
 using Zimo.Visualization.Primitives;
 
@@ -10,8 +11,8 @@ public sealed class SceneHistory(Scene scene)
 {
     private const int MaxUndoStepCount = 100;
 
-    private readonly List<BoxPrimitive[]> _undoSnapshots = [];
-    private readonly List<BoxPrimitive[]> _redoSnapshots = [];
+    private readonly List<ImmutableArray<BoxPrimitive>> _undoSnapshots = [];
+    private readonly List<ImmutableArray<BoxPrimitive>> _redoSnapshots = [];
     private object? _mergeKey;
 
     public bool CanUndo
@@ -33,7 +34,7 @@ public sealed class SceneHistory(Scene scene)
             return;
         }
 
-        BoxPrimitive[] before = [.. scene.Boxes];
+        var before = scene.Boxes;
         change();
         if (scene.Boxes.SequenceEqual(before))
             return;
@@ -54,14 +55,14 @@ public sealed class SceneHistory(Scene scene)
     // Restores the last of restoredSnapshots, saving the scene's to
     // savedSnapshots.
     private void Step(
-        List<BoxPrimitive[]> restoredSnapshots,
-        List<BoxPrimitive[]> savedSnapshots)
+        List<ImmutableArray<BoxPrimitive>> restoredSnapshots,
+        List<ImmutableArray<BoxPrimitive>> savedSnapshots)
     {
         if (restoredSnapshots.Count == 0)
             return;
 
-        savedSnapshots.Add([.. scene.Boxes]);
-        scene.ReplaceBoxes(restoredSnapshots[^1]);
+        savedSnapshots.Add(scene.Boxes);
+        scene.ReplaceBoxes(restoredSnapshots[^1].AsSpan());
         restoredSnapshots.RemoveAt(restoredSnapshots.Count - 1);
         _mergeKey = null;
     }

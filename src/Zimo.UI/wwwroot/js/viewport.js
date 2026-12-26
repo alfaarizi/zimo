@@ -7,6 +7,7 @@ import {
     RoomEnvironment
 } from './three.js';
 import {
+    COLLIDING_COLOR,
     buildCollider,
     colorColliderPart,
     createColliderPart,
@@ -89,7 +90,9 @@ function createViewport() {
     let dotNetHelper = null;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x2b3440);
+    scene.background = new THREE.Color(
+        getComputedStyle(document.documentElement)
+            .getPropertyValue('--viewport-color'));
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
     camera.up.set(0, 0, 1);
@@ -191,6 +194,21 @@ function createViewport() {
         toneMapped: false
     });
 
+    // Over a towbar or an aircraft past its max angle, by the sides that its own
+    // material draws, so no hidden face turns red.
+    const limitViolationMaterialsBySide = new Map(
+        [THREE.FrontSide, THREE.DoubleSide].map(side => [
+            side,
+            new THREE.MeshBasicMaterial({
+                color: COLLIDING_COLOR,
+                transparent: true,
+                opacity: 0.6,
+                side,
+                depthWrite: false,
+                toneMapped: false
+            })
+        ]));
+
     const objectsById = new Map();
     // Of the models whose bounds' centers .NET was sent.
     const centeredUrls = new Set();
@@ -199,6 +217,8 @@ function createViewport() {
     const collidersByUrl = new Map();
     // By the id of each object that draws prisms, those colliding, by index.
     let collidingIndicesById = {};
+    // The ids of the towbars and aircraft past their max angles.
+    let limitViolationIds = [];
     const drawOrder = [];
     const selectionOutlines = [];
     const pick = createPicker(camera, canvas);
@@ -352,6 +372,31 @@ function createViewport() {
             .invokeMethodAsync(method, ...args).catch(console.error);
     }
 
+    function placeBox(object) {
+        const { pose, halfLength, halfWidth } = object.userData.box;
+        const length = 2 * halfLength;
+        const width = 2 * halfWidth;
+        object.matrix.set(
+            pose.cosTheta * length, -pose.sinTheta * width, 0, pose.x,
+            pose.sinTheta * length, pose.cosTheta * width, 0, pose.y,
+            0, 0, 1, 0,
+            0, 0, 0, 1);
+        object.matrixWorldNeedsUpdate = true;
+    }
+
+    // Moves boxes to poses given by id, redrawing their shadows.
+    function moveBoxes(json) {
+        for (const [id, pose] of Object.entries(JSON.parse(json))) {
+            const object = objectsById.get(id);
+            object.userData.box.pose = pose;
+            placeBox(object);
+        }
+
+        renderer.shadowMap.needsUpdate = true;
+        placeGizmo();
+        requestRender();
+    }
+
     function setBoxes(json, selectedIds, activeId, hiddenIds) {
         // At a box's corner, apart from the labels of concentric objects, or over
         // the top of a model drawn in its place, as Starlight labels aircraft. The
@@ -378,7 +423,6 @@ function createViewport() {
                 if (collidersByUrl.has(url))
                     return collidersByUrl.get(url);
 
-                const { x, y } = asset.center;
                 const loading = readCollider(url)
                     .catch(error =>
                         console.warn('Failed to read a collider.', error))
@@ -395,8 +439,7 @@ function createViewport() {
                         dotNetHelper.invokeMethodAsync(
                             'SetModelCollider',
                             url,
-                            new Uint8Array(prisms.buffer),
-                            { x, y }))
+                            new Uint8Array(prisms.buffer)))
                     .then(JSON.parse);
                 // So that it computes again when next asked.
                 loading.catch(() => collidersByUrl.delete(url));
@@ -489,6 +532,7 @@ function createViewport() {
                 model.matrixAutoUpdate = false;
                 object.add(model);
                 placeModel(object);
+                drawLimitViolation(object);
                 renderer.shadowMap.needsUpdate = true;
                 // Outlined only while its box is drawn.
                 setSelection(selection.selectedIds, selection.activeId);
@@ -525,23 +569,13 @@ function createViewport() {
                 scene.add(object);
             }
 
-            const { pose, halfLength, halfWidth } = box;
-            const length = 2 * halfLength;
-            const width = 2 * halfWidth;
-
-            object.matrix.set(
-                pose.cosTheta * length, -pose.sinTheta * width, 0, pose.x,
-                pose.sinTheta * length, pose.cosTheta * width, 0, pose.y,
-                0, 0, 1, 0,
-                0, 0, 0, 1);
-
-            object.matrixWorldNeedsUpdate = true;
-
+            object.userData.box = box;
+            placeBox(object);
             object.material.color.setHex(style.color);
             object.renderOrder = drawOrder.length;
-            object.userData.box = box;
             object.userData.revision = boxesRevision;
             setModel(object, style.model, style.display);
+            drawLimitViolation(object);
             drawOrder.push(object);
         }
 
@@ -604,14 +638,48 @@ function createViewport() {
         requestRender();
     }
 
+    // Draws the object again in red, over itself, while it is past its max
+    // angle, apart from its style, which undo would record.
+    function drawLimitViolation(object) {
+        const { name, userData } = object;
+        const parent = !limitViolationIds.includes(name)
+            ? null
+            : userData.model ?? object;
+        const lastParent = userData.limitOverlay?.parent ?? null;
+        if (parent === lastParent)
+            return;
+
+        userData.limitOverlay?.removeFromParent();
+        if (!parent)
+            return;
+
+        const overlay = userData.model
+            ? userData.asset.create()
+            : new THREE.Mesh(planeGeometry, object.material);
+        overlay.traverse(node => {
+            if (node.isMesh)
+                node.material
+                    = limitViolationMaterialsBySide.get(node.material.side);
+        });
+        parent.add(overlay);
+        userData.limitOverlay = overlay;
+    }
+
+    function setLimitViolations(ids) {
+        limitViolationIds = ids;
+        for (const object of objectsById.values())
+            drawLimitViolation(object);
+        requestRender();
+    }
+
     function setTool(name) {
         tool = name;
         placeGizmo();
         requestRender();
     }
 
-    function setDriveHandle(json) {
-        driveHandle.moveTo(JSON.parse(json));
+    function setDriveHandle(vehicleId, json) {
+        driveHandle.moveTo(vehicleId, JSON.parse(json));
         requestRender();
     }
 
@@ -719,6 +787,7 @@ function createViewport() {
         planeGeometry.dispose();
         outlineGeometry.dispose();
         outlineMaterial.dispose();
+        limitViolationMaterialsBySide.forEach(material => material.dispose());
         renderer.dispose();
         canvas.remove();
         labelRenderer.domElement.remove();
@@ -770,9 +839,11 @@ function createViewport() {
 
         return {
             setBoxes,
+            moveBoxes,
             setSelection,
             setVisibility,
             setCollisions,
+            setLimitViolations,
             setTool,
             setDriveHandle,
             drawWhenLoaded,

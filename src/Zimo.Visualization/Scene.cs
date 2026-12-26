@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using Zimo.Visualization.Primitives;
 
 namespace Zimo.Visualization;
@@ -6,17 +8,29 @@ public sealed class Scene
 {
     private OrderedDictionary<string, BoxPrimitive> _boxesById
         = new(StringComparer.Ordinal);
+    private ImmutableArray<BoxPrimitive> _boxes;
     private readonly List<Action<Scene>> _rules = [];
     private bool _isApplyingRules;
 
     /// <summary>The style of boxes set without one.</summary>
     public static VisualStyle DefaultStyle { get; } = new(0x527da5);
 
-    public IReadOnlyList<BoxPrimitive> Boxes
-        => _boxesById.Values;
+    /// <summary>
+    /// The boxes in order, as a snapshot that later changes don't alter.
+    /// </summary>
+    public ImmutableArray<BoxPrimitive> Boxes
+        => _boxes.IsDefault ? _boxes = [.. _boxesById.Values] : _boxes;
 
     /// <summary>Incremented by every change.</summary>
-    public long Version { get; private set; }
+    public long Version
+    {
+        get;
+        private set
+        {
+            field = value;
+            _boxes = default;
+        }
+    }
 
     /// <summary>
     /// Incremented when a box is added, removed or reordered.
@@ -29,7 +43,7 @@ public sealed class Scene
     public bool Contains(string id)
         => _boxesById.ContainsKey(id);
 
-    public bool TryGetBox(string id, out BoxPrimitive box)
+    public bool TryGetBox(string id, [MaybeNullWhen(false)] out BoxPrimitive box)
         => _boxesById.TryGetValue(id, out box);
 
     public void SetBox(string id, Obb2d box, VisualStyle? style = null)

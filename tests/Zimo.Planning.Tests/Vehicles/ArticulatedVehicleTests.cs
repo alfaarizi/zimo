@@ -30,7 +30,7 @@ public class ArticulatedVehicleTests
             Y = hitch.Y + vehicle.TugInfo.HitchOffset * tugPose.SinTheta
         };
 
-        var state = vehicle.Couple(tugPose, aircraftPose);
+        var state = vehicle.Connect(tugPose, aircraftPose);
         var pose = vehicle.GetAircraftPose(state);
 
         Assert.Equal(heading, state.TugPose.Theta);

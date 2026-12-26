@@ -1,5 +1,11 @@
 import * as THREE from './three.js';
 
+/**
+ * The version of how colliders are built. Those stored by another version are
+ * computed again.
+ */
+export const COLLIDER_VERSION = 5;
+
 // Segments per circle, so that a 20 m bounding circle stays round.
 const CIRCLE_SEGMENT_COUNT = 64;
 
@@ -16,9 +22,11 @@ const EDGE_MATERIAL_OPTIONS = {
     }
 };
 
-// Colliding prisms turn the scene's hit red, edges and faces. Based on MoveIt,
-// which draws colliding links red.
-const COLLIDING_COLOR = 0xc45348;
+/**
+ * The scene's red of colliding prisms' edges and faces. Based on MoveIt,
+ * which draws colliding links red.
+ */
+export const COLLIDING_COLOR = 0xc45348;
 const COLLIDING_FILL_OPACITY = 0.3;
 
 // Resolved here, as workers don't see the page's import map, which names the

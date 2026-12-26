@@ -7,4 +7,17 @@
       </geometry>
     </visual>
   </link>
+  <link name="towed_gear">
+    <collision>
+      <origin xyz="0 0 0.375"/>
+      <geometry>
+        <cylinder radius="0.35" length="0.85"/>
+      </geometry>
+    </collision>
+  </link>
+  <joint name="towed_gear_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="towed_gear"/>
+    <origin xyz="2.286 0 0"/>
+  </joint>
 </robot>
