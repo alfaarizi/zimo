@@ -54,6 +54,7 @@ public readonly record struct Pose2d
             : Math.IEEERemainder(angle, Math.Tau);
 
     /// <summary>Transforms a point from local to world coordinates.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Point2d TransformPoint(Point2d point)
         => new Point2d(X, Y) + TransformDirection(point);
 
