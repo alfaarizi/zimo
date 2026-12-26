@@ -501,10 +501,11 @@ internal sealed class PlanningSceneMonitor
         Pose2d before,
         Pose2d after)
     {
+        var partIdPrefix = $"{id}/";
         List<BoxPrimitive> movedBoxes = [];
         foreach (var box in scene.Boxes)
-            if (box.Id.StartsWith(id, StringComparison.Ordinal)
-                && ScenePath.GetAncestorsAndSelf(box.Id).Contains(id))
+            if (box.Id == id
+                || box.Id.StartsWith(partIdPrefix, StringComparison.Ordinal))
                 movedBoxes.Add(box with
                 {
                     Box = new(
