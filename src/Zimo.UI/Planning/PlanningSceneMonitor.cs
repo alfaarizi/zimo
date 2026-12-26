@@ -40,25 +40,11 @@ internal sealed class PlanningSceneMonitor
             "pilatus_pc_24",
             "piper_pa_23_250");
 
-    private readonly Dictionary<string, Point2d> _boundsCentersByUrl
-        = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CompoundShape> _collidersByUrl
         = new(StringComparer.Ordinal);
 
-    /// <summary>
-    /// Incremented when a model's bounds center or collider is set.
-    /// </summary>
+    /// <summary>Incremented when a model's collider is set.</summary>
     public long Version { get; private set; }
-
-    /// <summary>
-    /// Sets the point of the frame of the model at <paramref name="url"/> that
-    /// is drawn at its box's center. Until set, the model's vehicles stay put.
-    /// </summary>
-    public void SetBoundsCenter(string url, Point2d boundsCenter)
-    {
-        _boundsCentersByUrl[url] = boundsCenter;
-        Version++;
-    }
 
     /// <summary>
     /// Sets the collider of the model at <paramref name="url"/>, in the model's
@@ -78,12 +64,18 @@ internal sealed class PlanningSceneMonitor
     }
 
     /// <summary>
-    /// Moves each tug near a towed gear onto it, with its parts, sets each
-    /// tug's towbar, if any, as a child part, and replaces the planning scene
-    /// with what <paramref name="scene"/> then holds. A scene rule.
+    /// Moves each tug, with its parts, onto a towed gear near it that no other
+    /// tug holds, sets each tug's towbar, if any, as a child part, and replaces
+    /// the planning scene with what <paramref name="scene"/> then holds. A scene
+    /// rule.
     /// </summary>
     public void Update(Scene scene)
     {
+        // Rounding, in meters and radians, so reconnecting a connected tug
+        // changes nothing.
+        const double LinearSlop = 1e-9;
+        const double AngularSlop = 1e-9;
+
         List<Tug> tugs = [];
         List<Aircraft> aircraft = [];
         List<Point2d> towedGears = [];
@@ -94,12 +86,11 @@ internal sealed class PlanningSceneMonitor
                 {
                     Model: { OriginalString: var url },
                     Display: ModelDisplayMode.Mesh
-                }
-                || !_boundsCentersByUrl.TryGetValue(url, out var boundsCenter))
+                })
                 continue;
 
             var colliderId = GetColliderId(box.Id);
-            var modelPose = box.GetModelPose(boundsCenter);
+            var modelPose = box.GetModelPose();
             if (_tugDescriptionsByUrl.TryGetValue(url, out var tugDescription))
                 tugs.Add(new(
                     box.Id,
@@ -121,10 +112,10 @@ internal sealed class PlanningSceneMonitor
         }
 
         List<BoxPrimitive> boxes = [];
+        var connectedTugs = ConnectTugs();
         for (var tugIndex = 0; tugIndex < tugs.Count; tugIndex++)
         {
-            var tug = tugs[tugIndex];
-            var connectedTug = tugs[tugIndex] = Connect(tug);
+            var (tug, connectedTug) = (tugs[tugIndex], connectedTugs[tugIndex]);
             // Unless only rounding would move it.
             if (!IsNear(connectedTug.Pose, tug.Pose))
                 boxes.AddRange(MoveTug(
@@ -143,12 +134,8 @@ internal sealed class PlanningSceneMonitor
                 && !vehicleColliderIds.Contains(box.Id)
                 && _collidersByUrl.TryGetValue(
                     box.Style.Model!.OriginalString, out var collider))
-                collisionObjects.Add(new(
-                    box.Id,
-                    collider,
-                    box.GetModelPose(
-                        _boundsCentersByUrl[box.Style.Model.OriginalString])));
-        _planningScene.Update(collisionObjects, tugs, aircraft);
+                collisionObjects.Add(new(box.Id, collider, box.GetModelPose()));
+        _planningScene.Update(collisionObjects, connectedTugs, aircraft);
 
         // Only prisms collide, since only they have heights, and a model on a
         // flat box is not drawn.
@@ -167,48 +154,72 @@ internal sealed class PlanningSceneMonitor
                     ? description
                     : description with { CollisionShape = null };
 
-        // To the nearest towed gear that its hitch, or its towbar's far end, is
-        // near. That end lies where its part does, or straight behind, as it
-        // trails while unconnected.
-        Tug Connect(Tug tug)
+        // Each to a towed gear that its hitch, or its towbar's far end, is near,
+        // the nearest pairs first, as each gear takes one tug. That end lies
+        // where its part does, or straight behind, as it trails while
+        // unconnected.
+        Tug[] ConnectTugs()
         {
             // How near a towed gear a coupling point snaps onto it, in meters.
             const double CaptureDistance = 0.5;
 
-            var info = tug.Description.Info;
-            var straightCouplingPoint = info.GetCouplingPoint(tug.Pose, 0);
-            var couplingPoint
-                = scene.TryGetBox(GetTowbarId(tug.Id), out var towbar)
-                    ? info.GetCouplingPoint(
-                        tug.Pose,
-                        tug.Pose.Theta - towbar.Box.Pose.Theta)
-                    : straightCouplingPoint;
-            Aircraft? towedAircraft = null;
-            var nearestDistance = CaptureDistance;
-            for (
-                var aircraftIndex = 0;
-                aircraftIndex < aircraft.Count;
-                aircraftIndex++)
+            List<(double Distance, int TugIndex, int AircraftIndex)> pairs = [];
+            for (var tugIndex = 0; tugIndex < tugs.Count; tugIndex++)
             {
-                var towedGear = towedGears[aircraftIndex];
-                var distance = Math.Min(
-                    Point2d.Distance(couplingPoint, towedGear),
-                    Point2d.Distance(straightCouplingPoint, towedGear));
-                if (distance <= nearestDistance)
-                    (nearestDistance, towedAircraft)
-                        = (distance, aircraft[aircraftIndex]);
-            }
-            if (towedAircraft is null)
-                return tug;
+                var tug = tugs[tugIndex];
+                var info = tug.Description.Info;
+                var straightCouplingPoint = info.GetCouplingPoint(tug.Pose, 0);
+                var couplingPoint
+                    = scene.TryGetBox(GetTowbarId(tug.Id), out var towbar)
+                        ? info.GetCouplingPoint(
+                            tug.Pose,
+                            tug.Pose.Theta - towbar.Box.Pose.Theta)
+                        : straightCouplingPoint;
+                for (
+                    var aircraftIndex = 0;
+                    aircraftIndex < aircraft.Count;
+                    aircraftIndex++)
+                {
+                    var towedGear = towedGears[aircraftIndex];
+                    var distance = Math.Min(
+                        Point2d.Distance(couplingPoint, towedGear),
+                        Point2d.Distance(straightCouplingPoint, towedGear));
+                    if (distance > CaptureDistance)
+                        continue;
 
-            var state = new ArticulatedVehicle(info, towedAircraft.Description.Info)
-                .Connect(tug.Pose, towedAircraft.Pose);
-            return tug with
+                    // A tug keeps its aircraft while either is dragged, unless
+                    // another tug is right on the gear, as after an undo.
+                    if (_planningScene.TugsById.GetValueOrDefault(tug.Id)
+                        ?.TowedAircraftId == aircraft[aircraftIndex].Id)
+                        distance = Math.Min(distance, LinearSlop);
+                    pairs.Add((distance, tugIndex, aircraftIndex));
+                }
+            }
+            pairs.Sort();
+
+            Tug[] connectedTugs = [.. tugs];
+            HashSet<string> towedAircraftIds = new(StringComparer.Ordinal);
+            // Through a span, as a list's enumerator is slow in WebAssembly.
+            foreach (var (_, tugIndex, aircraftIndex)
+                in CollectionsMarshal.AsSpan(pairs))
             {
-                Pose = state.TugPose,
-                TowbarAngle = state.TowbarAngle,
-                TowedAircraftId = towedAircraft.Id
-            };
+                var (tug, towedAircraft)
+                    = (connectedTugs[tugIndex], aircraft[aircraftIndex]);
+                if (tug.TowedAircraftId is not null
+                    || !towedAircraftIds.Add(towedAircraft.Id))
+                    continue;
+
+                var state = new ArticulatedVehicle(
+                        tug.Description.Info, towedAircraft.Description.Info)
+                    .Connect(tug.Pose, towedAircraft.Pose);
+                connectedTugs[tugIndex] = tug with
+                {
+                    Pose = state.TugPose,
+                    TowbarAngle = state.TowbarAngle,
+                    TowedAircraftId = towedAircraft.Id
+                };
+            }
+            return connectedTugs;
         }
 
         bool IsDrawn(BoxPrimitive candidate)
@@ -223,16 +234,9 @@ internal sealed class PlanningSceneMonitor
                 && IsNear(current.Box.Pose, candidate.Box.Pose);
 
         static bool IsNear(Pose2d pose, Pose2d otherPose)
-        {
-            // Rounding, in meters and radians, so reconnecting a connected tug
-            // changes nothing.
-            const double LinearSlop = 1e-9;
-            const double AngularSlop = 1e-9;
-
-            return Math.Abs(pose.X - otherPose.X) <= LinearSlop
+            => Math.Abs(pose.X - otherPose.X) <= LinearSlop
                 && Math.Abs(pose.Y - otherPose.Y) <= LinearSlop
                 && Math.Abs(pose.Theta - otherPose.Theta) <= AngularSlop;
-        }
     }
 
     /// <summary>
@@ -247,24 +251,13 @@ internal sealed class PlanningSceneMonitor
                     : GetColliderId(collision.Key),
             collision => collision.Value);
 
-    /// <summary>
-    /// Finds the ids of the towbars and aircraft past their max angles.
-    /// </summary>
-    public string[] CheckArticulationLimits()
+    /// <summary>Finds the ids of the towbars past their max angles.</summary>
+    public string[] CheckTowbarLimits()
     {
         List<string> ids = [];
         foreach (var tug in _planningScene.TugsById.Values)
-        {
-            if (tug.TowedAircraftId is not { } aircraftId)
-                continue;
-
-            var aircraft = _planningScene.AircraftById[aircraftId];
             if (!tug.Description.Info.IsTowbarAngleWithinLimits(tug.TowbarAngle))
                 ids.Add(GetTowbarId(tug.Id));
-            if (!aircraft.Description.Info.IsTowingAngleWithinLimits(
-                tug.ComputeTowingAngle(aircraft)))
-                ids.Add(aircraftId);
-        }
         return [.. ids];
     }
 
@@ -525,17 +518,16 @@ internal sealed class PlanningSceneMonitor
     // A tug's boxes as its base link moves to a pose. Its own is built from its
     // angle, as storage reads it back, and its towbar, if any, from the towbar
     // angle, so it stays on the gear that it holds.
-    private List<BoxPrimitive> MoveTug(
+    private static List<BoxPrimitive> MoveTug(
         Scene scene,
         Tug tug,
         Pose2d movedPose,
         double towbarAngle)
     {
         var movedBoxes = MoveSubtree(scene, tug.Id, tug.Pose, movedPose);
-        var modelPose = movedPose.TransformPose(tug.Description.VisualMeshOrigin);
-        var (x, y) = modelPose.TransformPoint(
-            _boundsCentersByUrl[tug.Description.VisualMeshFilename]);
         var box = scene[tug.Id];
+        var modelPose = movedPose.TransformPose(tug.Description.VisualMeshOrigin);
+        var (x, y) = modelPose.TransformPoint(box.Style.ModelBoundsCenter);
         // Set after, and so over, those moved rigidly.
         movedBoxes.Add(box with
         {

@@ -194,30 +194,13 @@ function createViewport() {
         toneMapped: false
     });
 
-    // Over a towbar or an aircraft past its max angle, by the sides that its own
-    // material draws, so no hidden face turns red.
-    const limitViolationMaterialsBySide = new Map(
-        [THREE.FrontSide, THREE.DoubleSide].map(side => [
-            side,
-            new THREE.MeshBasicMaterial({
-                color: COLLIDING_COLOR,
-                transparent: true,
-                opacity: 0.6,
-                side,
-                depthWrite: false,
-                toneMapped: false
-            })
-        ]));
-
     const objectsById = new Map();
-    // Of the models whose bounds' centers .NET was sent.
-    const centeredUrls = new Set();
     // By model url, its collider's shapes, parsed from .NET's JSON, as
     // promises.
     const collidersByUrl = new Map();
     // By the id of each object that draws prisms, those colliding, by index.
     let collidingIndicesById = {};
-    // The ids of the towbars and aircraft past their max angles.
+    // The ids of the towbars past their max angles.
     let limitViolationIds = [];
     const drawOrder = [];
     const selectionOutlines = [];
@@ -452,6 +435,7 @@ function createViewport() {
             function placeModel({ name, material, renderOrder, userData }) {
                 const {
                     box,
+                    boundsCenter,
                     asset: { center, size },
                     model,
                     label,
@@ -475,8 +459,8 @@ function createViewport() {
                 const scaleX = 1 / (2 * box.halfLength);
                 const scaleY = 1 / (2 * box.halfWidth);
                 model.matrix.set(
-                    scaleX, 0, 0, -scaleX * center.x,
-                    0, scaleY, 0, -scaleY * center.y,
+                    scaleX, 0, 0, -scaleX * boundsCenter.x,
+                    0, scaleY, 0, -scaleY * boundsCenter.y,
                     0, 0, 1, 0,
                     0, 0, 0, 1);
                 model.matrixWorldNeedsUpdate = true;
@@ -509,11 +493,6 @@ function createViewport() {
                 return;
 
             userData.loading = loadModel(url).then(async asset => {
-                if (!centeredUrls.has(url)) {
-                    centeredUrls.add(url);
-                    const { x, y } = asset.center;
-                    invoke('SetModelBoundsCenter', url, { x, y });
-                }
                 const model = isCollider
                     ? createColliderPart(await loadCollider(url, asset), display)
                     : asset.create();
@@ -532,7 +511,6 @@ function createViewport() {
                 model.matrixAutoUpdate = false;
                 object.add(model);
                 placeModel(object);
-                drawLimitViolation(object);
                 renderer.shadowMap.needsUpdate = true;
                 // Outlined only while its box is drawn.
                 setSelection(selection.selectedIds, selection.activeId);
@@ -570,12 +548,13 @@ function createViewport() {
             }
 
             object.userData.box = box;
+            object.userData.boundsCenter = style.modelBoundsCenter;
             placeBox(object);
-            object.material.color.setHex(style.color);
+            object.userData.color = style.color;
+            colorBox(object);
             object.renderOrder = drawOrder.length;
             object.userData.revision = boxesRevision;
             setModel(object, style.model, style.display);
-            drawLimitViolation(object);
             drawOrder.push(object);
         }
 
@@ -638,37 +617,16 @@ function createViewport() {
         requestRender();
     }
 
-    // Draws the object again in red, over itself, while it is past its max
-    // angle, apart from its style, which undo would record.
-    function drawLimitViolation(object) {
-        const { name, userData } = object;
-        const parent = !limitViolationIds.includes(name)
-            ? null
-            : userData.model ?? object;
-        const lastParent = userData.limitOverlay?.parent ?? null;
-        if (parent === lastParent)
-            return;
-
-        userData.limitOverlay?.removeFromParent();
-        if (!parent)
-            return;
-
-        const overlay = userData.model
-            ? userData.asset.create()
-            : new THREE.Mesh(planeGeometry, object.material);
-        overlay.traverse(node => {
-            if (node.isMesh)
-                node.material
-                    = limitViolationMaterialsBySide.get(node.material.side);
-        });
-        parent.add(overlay);
-        userData.limitOverlay = overlay;
+    // Red past its max angle, apart from its style, which undo would record.
+    function colorBox({ name, material, userData }) {
+        material.color.setHex(limitViolationIds.includes(name)
+            ? COLLIDING_COLOR
+            : userData.color);
     }
 
     function setLimitViolations(ids) {
         limitViolationIds = ids;
-        for (const object of objectsById.values())
-            drawLimitViolation(object);
+        objectsById.forEach(colorBox);
         requestRender();
     }
 
@@ -787,7 +745,6 @@ function createViewport() {
         planeGeometry.dispose();
         outlineGeometry.dispose();
         outlineMaterial.dispose();
-        limitViolationMaterialsBySide.forEach(material => material.dispose());
         renderer.dispose();
         canvas.remove();
         labelRenderer.domElement.remove();

@@ -62,8 +62,9 @@ internal sealed class CollisionEnvironment
 
         void CheckPair(CollisionObject collisionObject, CollisionObject otherObject)
         {
-            // Put the object that may touch the other first.
-            if (otherObject.TouchLinkObjectId == collisionObject.Id)
+            // Check the filtering object first so the other object's prisms
+            // can be skipped.
+            if (otherObject.FilteredCollisionGroupId is not null)
                 (collisionObject, otherObject) = (otherObject, collisionObject);
             HashSet<int> prismIndices = [];
             HashSet<int> otherPrismIndices = [];
@@ -73,9 +74,10 @@ internal sealed class CollisionEnvironment
                 otherObject.Pose,
                 prismIndices,
                 otherPrismIndices,
-                collisionObject.TouchLinkObjectId == otherObject.Id
-                    ? collisionObject.TouchLinkPrismIndices
-                    : null);
+                otherObject.CollisionGroupId
+                    == collisionObject.FilteredCollisionGroupId
+                        ? otherObject.CollisionGroupPrismIndices
+                        : null);
             if (prismIndices.Count > 0)
                 _contacts.Add(new(
                     collisionObject,

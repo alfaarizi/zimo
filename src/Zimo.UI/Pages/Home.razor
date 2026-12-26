@@ -39,8 +39,9 @@
 </div>
 
 @code {
-    // Versioned, as poses saved in the old -Z-up frame would load misplaced.
-    private const string StorageKey = "zimo.workspace.v2";
+    // Versioned, as models saved without their bounds' centers would load
+    // misplaced.
+    private const string StorageKey = "zimo.workspace.v3";
 
     // How long the workspace stays unchanged before it is saved, so that a
     // drag is saved once.

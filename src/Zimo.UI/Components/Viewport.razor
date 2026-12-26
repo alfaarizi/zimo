@@ -105,8 +105,8 @@
                 _viewport.InvokeVoid("setVisibility", GetHiddenIds());
         }
 
-        // Which collider prisms collide, and which towbars and aircraft are
-        // past their max angles, sent only when that changes.
+        // Which collider prisms collide, and which towbars are past their max
+        // angles, sent only when that changes.
         if (_lastCheckedScene != (Scene, Scene.Version, _monitor.Version))
         {
             var collisions = JsonSerializer.Serialize(
@@ -116,7 +116,7 @@
                 _viewport.InvokeVoid("setCollisions", collisions);
             _lastSyncedCollisions = collisions;
 
-            var limitViolations = _monitor.CheckArticulationLimits();
+            var limitViolations = _monitor.CheckTowbarLimits();
             if (!limitViolations.SequenceEqual(_lastSyncedLimitViolations))
                 _viewport.InvokeVoid("setLimitViolations", [limitViolations]);
             _lastSyncedLimitViolations = limitViolations;
@@ -254,18 +254,6 @@
             () => _monitor.Drive(Scene, vehicleId, handleAngle, handleTravel),
             (nameof(Drive), dragId));
 
-        return SceneChanged.InvokeAsync();
-    }
-
-    /// <summary>
-    /// Sets the point of the model at <paramref name="url"/> that is drawn at
-    /// its box's center, once the model loads, so tugs connect from there.
-    /// </summary>
-    [JSInvokable]
-    public Task SetModelBoundsCenter(string url, Point2d boundsCenter)
-    {
-        _monitor.SetBoundsCenter(url, boundsCenter);
-        Scene.ApplyRules();
         return SceneChanged.InvokeAsync();
     }
 

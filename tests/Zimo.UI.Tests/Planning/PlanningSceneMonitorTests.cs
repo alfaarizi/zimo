@@ -39,7 +39,6 @@ public class PlanningSceneMonitorTests
     {
         var tow = new Tow(tugName, aircraftName, 10 * Degree, 20 * Degree);
         var aircraft = tow.Scene["aircraft"];
-        tow.LoadModels();
 
         tow.MoveTug(new(0.2, 0.2));
 
@@ -55,7 +54,6 @@ public class PlanningSceneMonitorTests
     public void Update_TugPulledAway_LetsGo(string tugName, string aircraftName)
     {
         var tow = new Tow(tugName, aircraftName);
-        tow.LoadModels();
 
         tow.MoveTug(new(0.4, 0.4));
 
@@ -66,7 +64,6 @@ public class PlanningSceneMonitorTests
     public void Update_TwoTowedGearsInReach_ConnectsToTheNearest()
     {
         var tow = new Tow("lektro_ap8800sda_ez", "cessna_172");
-        tow.LoadModels();
         var aircraft = tow.Scene["aircraft"];
         var pose = aircraft.Box.Pose;
 
@@ -84,28 +81,78 @@ public class PlanningSceneMonitorTests
 
     [Theory]
     [MemberData(nameof(TugsAndAircraft))]
-    public void Update_ModelsLoadingOnReload_MovesNothing(
+    public void Update_OtherTugInReach_ConnectsOnceTheTugLetsGo(
+        string tugName,
+        string aircraftName)
+    {
+        var tow = new Tow(tugName, aircraftName);
+        tow.AddOtherTug(new(0.2, 0.2));
+        BoxPrimitive[] savedBoxes = [.. tow.Scene.Boxes];
+        var otherTug = tow.Scene["other_tug"];
+        Assert.Equal(
+            tow.Scene["tug"].Box.Pose.X + 0.2, otherTug.Box.Pose.X, 1e-9);
+
+        // Farther than the other tug, but still in reach.
+        tow.MoveTug(new(0.3, 0.3));
+        Assert.InRange(tow.HoldError, 0, 1e-9);
+        Assert.Equal(otherTug, tow.Scene["other_tug"]);
+
+        tow.MoveTug(new(1, 1));
+        Assert.True(tow.HoldError > 1);
+        Assert.NotEqual(otherTug, tow.Scene["other_tug"]);
+
+        // An undo, then a reload.
+        tow.Scene.ReplaceBoxes(savedBoxes);
+        Assert.Equal(savedBoxes, tow.Scene.Boxes);
+        Assert.Equal(savedBoxes, Reload(savedBoxes, out _).Boxes);
+    }
+
+    [Fact]
+    public void Update_TugAndAircraftCopiedInPlace_KeepTheirPairs()
+    {
+        var tow = new Tow("mototok_twin_7500_ng", "cessna_172");
+        tow.Scene.SetBoxes(
+        [
+            .. tow.Scene.Boxes.Select(
+                box => box with { Id = $"other_{box.Id}" })
+        ]);
+        var (tugPose, aircraftPose) = (tow.TugPose, tow.AircraftPose);
+
+        tow.Drive("other_aircraft", 0, 2);
+
+        Assert.Equal((tugPose, aircraftPose), (tow.TugPose, tow.AircraftPose));
+        AssertEqual(
+            tow.Scene["tug"].Box.Pose.MoveAlongArc(2, 0),
+            tow.Scene["other_tug"].Box.Pose);
+    }
+
+    [Theory]
+    [MemberData(nameof(TugsAndAircraft))]
+    public void Update_SavedScene_ReconnectsWithoutMovingAnything(
         string tugName,
         string aircraftName)
     {
         var tow = new Tow(tugName, aircraftName, 10 * Degree, 20 * Degree);
         BoxPrimitive[] savedBoxes = [.. tow.Scene.Boxes];
 
-        tow.Scene.ApplyRules();
-        Assert.Equal(savedBoxes, tow.Scene.Boxes);
-        tow.LoadAircraftModel();
-        Assert.Equal(savedBoxes, tow.Scene.Boxes);
-        tow.LoadTugModel();
-        Assert.InRange(tow.HoldError, 0, 1e-9);
-        Assert.Equal(savedBoxes, tow.Scene.Boxes);
+        var scene = Reload(savedBoxes, out var monitor);
+
+        Assert.Equal(savedBoxes, scene.Boxes);
+        Assert.Equal(10 * Degree, tow.State.TowingAngle, 1e-9);
+        Assert.Equal(
+            tow.Vehicle.TugInfo.TowbarLength is null ? 0 : 20 * Degree,
+            tow.State.TowbarAngle,
+            1e-9);
+        Assert.Equal(
+            monitor.GetDriveHandle(scene, "tug"),
+            monitor.GetDriveHandle(scene, "aircraft"));
     }
 
     [Theory]
-    [InlineData(29, 79, new string[0])]
-    [InlineData(31, 79, new[] { "aircraft" })]
+    [InlineData(31, 79, new string[0])]
     [InlineData(-29, -81, new[] { "tug/towbar" })]
-    [InlineData(-31, 81, new[] { "tug/towbar", "aircraft" })]
-    public void CheckArticulationLimits_PastAMaxAngle_FindsWhatIsPastIt(
+    [InlineData(29, 81, new[] { "tug/towbar" })]
+    public void CheckTowbarLimits_TowbarPastItsMaxAngle_FindsIt(
         double towingDegrees,
         double towbarDegrees,
         string[] expectedIds)
@@ -115,22 +162,16 @@ public class PlanningSceneMonitorTests
             "cessna_172",
             towingDegrees * Degree,
             towbarDegrees * Degree);
-        Assert.Empty(tow.Monitor.CheckArticulationLimits());
 
-        tow.LoadModels();
-
-        Assert.Equal(expectedIds, tow.Monitor.CheckArticulationLimits());
+        Assert.Equal(expectedIds, tow.Monitor.CheckTowbarLimits());
         tow.MoveTug(new(20, 0));
-        Assert.Empty(tow.Monitor.CheckArticulationLimits());
+        Assert.Empty(tow.Monitor.CheckTowbarLimits());
     }
 
     [Fact]
     public void GetDriveHandle_VehicleOrItsPart_IsItsTugs()
     {
         var tow = new Tow("mototok_twin_7500_ng", "cessna_172", 10 * Degree);
-        Assert.Null(tow.Monitor.GetDriveHandle(tow.Scene, "tug"));
-
-        tow.LoadModels();
 
         var handle = tow.Monitor.GetDriveHandle(tow.Scene, "tug")!.Value;
         Assert.Equal(
@@ -149,7 +190,6 @@ public class PlanningSceneMonitorTests
         string aircraftName)
     {
         var tow = new Tow(tugName, aircraftName);
-        tow.LoadModels();
         var (tugPose, aircraftPose) = (tow.TugPose, tow.AircraftPose);
 
         tow.Drive("aircraft", 0, 2);
@@ -162,7 +202,6 @@ public class PlanningSceneMonitorTests
     public void Drive_ObjectWithTheTugsIdAsPrefix_StaysInPlace()
     {
         var tow = new Tow("lektro_ap8800sda_ez", "cessna_172");
-        tow.LoadModels();
         var neighbor = tow.Scene["tug"] with
         {
             Id = "tug2",
@@ -179,7 +218,6 @@ public class PlanningSceneMonitorTests
     public void Drive_AircraftStoredAFullTurnOn_KeepsItsTurn()
     {
         var tow = new Tow("lektro_ap8800sda_ez", "cessna_172");
-        tow.LoadModels();
         var aircraft = tow.Scene["aircraft"];
         var pose = aircraft.Box.Pose;
         tow.Scene.SetBoxes(aircraft with
@@ -203,7 +241,6 @@ public class PlanningSceneMonitorTests
         string aircraftName)
     {
         var tow = new Tow(tugName, aircraftName);
-        tow.LoadModels();
         var heading = tow.AircraftPose.Theta;
 
         for (var stepIndex = 0; stepIndex < 100; stepIndex++)
@@ -235,7 +272,6 @@ public class PlanningSceneMonitorTests
         var tow = isAircraft
             ? new Tow("lektro_ap8800sda_ez", name)
             : new Tow(name, "cessna_172");
-        tow.LoadModels();
         tow.Scene.Remove(isAircraft ? "tug" : "aircraft");
         var pose = isAircraft ? tow.AircraftPose : tow.TugPose;
         var angle = degrees * Degree;
@@ -258,12 +294,10 @@ public class PlanningSceneMonitorTests
         string aircraftName)
     {
         var tow = new Tow(tugName, aircraftName);
-        tow.LoadModels();
         tow.LoadColliders();
         Assert.Empty(tow.Monitor.CheckCollision());
 
-        // A copy of the aircraft in its place connects instead, as the last of
-        // the nearest.
+        // A copy of the aircraft in its place, which the tug doesn't tow.
         tow.Scene.SetBoxes(
         [
             .. tow.Scene.Boxes
@@ -281,7 +315,6 @@ public class PlanningSceneMonitorTests
     public void CheckCollision_VehicleWithoutPrismsPart_DoesNotCollide()
     {
         var tow = new Tow("lektro_ap8800sda_ez", "cessna_172");
-        tow.LoadModels();
         tow.LoadColliders();
         // Prisms of no vehicle, at the towed gear.
         tow.Scene.SetBoxes(
@@ -297,6 +330,18 @@ public class PlanningSceneMonitorTests
             tow.Monitor.CheckCollision().Keys);
     }
 
+    // Restores saved boxes to a new monitor, which knows no connections.
+    private static Scene Reload(
+        BoxPrimitive[] savedBoxes,
+        out PlanningSceneMonitor monitor)
+    {
+        var scene = new Scene();
+        scene.ReplaceBoxes(savedBoxes);
+        monitor = new();
+        scene.AddRule(monitor.Update);
+        return scene;
+    }
+
     private static void AssertEqual(Pose2d expected, Pose2d actual)
     {
         Assert.Equal(expected.X, actual.X, 1e-4);
@@ -304,8 +349,8 @@ public class PlanningSceneMonitorTests
         Assert.Equal(expected.Theta, actual.Theta, 1e-4);
     }
 
-    // A saved scene of a tug that holds an aircraft's towed gear at these
-    // articulation angles, before their models load.
+    // A scene of a tug that holds an aircraft's towed gear at these articulation
+    // angles.
     private sealed class Tow
     {
         // Off their models' frames, so taking one for the other shows.
@@ -390,7 +435,8 @@ public class PlanningSceneMonitorTests
                     new(new(x, y, modelPose.Theta), 2, 1),
                     Scene.DefaultStyle with
                     {
-                        Model = new Uri(description.VisualMeshFilename)
+                        Model = new Uri(description.VisualMeshFilename),
+                        ModelBoundsCenter = boundsCenter
                     });
             }
         }
@@ -402,11 +448,11 @@ public class PlanningSceneMonitorTests
         public ArticulatedVehicle Vehicle => new(_tug.Info, _aircraft.Info);
 
         public Pose2d TugPose
-            => _tug.GetVehiclePose(Scene["tug"].GetModelPose(TugBoundsCenter));
+            => _tug.GetVehiclePose(Scene["tug"].GetModelPose());
 
         public Pose2d AircraftPose
             => _aircraft.GetVehiclePose(
-                Scene["aircraft"].GetModelPose(AircraftBoundsCenter));
+                Scene["aircraft"].GetModelPose());
 
         public ArticulatedVehicleState State
         {
@@ -430,18 +476,6 @@ public class PlanningSceneMonitorTests
                 _tug.Info.GetCouplingPoint(TugPose, State.TowbarAngle),
                 _aircraft.Info.GetCouplingPoint(AircraftPose));
 
-        public void LoadModels()
-        {
-            LoadAircraftModel();
-            LoadTugModel();
-        }
-
-        public void LoadAircraftModel()
-            => SetBoundsCenter(_aircraft.VisualMeshFilename, AircraftBoundsCenter);
-
-        public void LoadTugModel()
-            => SetBoundsCenter(_tug.VisualMeshFilename, TugBoundsCenter);
-
         public void MoveTug(Point2d offset)
             => Scene.SetBoxes(
             [
@@ -458,6 +492,27 @@ public class PlanningSceneMonitorTests
                             box.Box.HalfLength,
                             box.Box.HalfWidth)
                     })
+            ]);
+
+        // Another tug like it, this far from it, first in the scene.
+        public void AddOtherTug(Point2d offset)
+            => Scene.ReplaceBoxes(
+            [
+                .. Scene.Boxes
+                    .Where(box => box.Id.StartsWith("tug"))
+                    .Select(box => box with
+                    {
+                        Id = $"other_{box.Id}",
+                        Box = new(
+                            box.Box.Pose with
+                            {
+                                X = box.Box.Pose.X + offset.X,
+                                Y = box.Box.Pose.Y + offset.Y
+                            },
+                            box.Box.HalfLength,
+                            box.Box.HalfWidth)
+                    }),
+                .. Scene.Boxes
             ]);
 
         // Colliders, in their models' frames, of a cube where the tug holds the
@@ -505,12 +560,6 @@ public class PlanningSceneMonitorTests
                 id,
                 Math.Clamp(angle, handle.MinAngle, handle.MaxAngle),
                 travel);
-        }
-
-        private void SetBoundsCenter(string url, Point2d boundsCenter)
-        {
-            Monitor.SetBoundsCenter(url, boundsCenter);
-            Scene.ApplyRules();
         }
     }
 }

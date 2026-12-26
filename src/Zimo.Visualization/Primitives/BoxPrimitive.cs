@@ -9,8 +9,9 @@ public sealed record BoxPrimitive(
 {
     /// <summary>
     /// Returns the pose of the frame of the model drawn in the box's place, as
-    /// the model's <paramref name="boundsCenter"/> sits on the box's center.
+    /// the center of the model's bounds sits on the box's.
     /// </summary>
-    public Pose2d GetModelPose(Point2d boundsCenter)
-        => Box.Pose.TransformPose(new(-boundsCenter.X, -boundsCenter.Y, 0));
+    public Pose2d GetModelPose()
+        => Box.Pose.TransformPose(
+            new(-Style.ModelBoundsCenter.X, -Style.ModelBoundsCenter.Y, 0));
 }

@@ -171,19 +171,23 @@
         List<string> ids = [];
         History.Record(() =>
         {
-            foreach (var (name, url, x, y, halfLength, halfWidth)
-                in Arrange(models))
+            foreach (var ((name, url, boundsCenter, halfLength, halfWidth), (x, y))
+                in models.Zip(ComputeBoxCenters(models)))
                 ids.Add(Scene.Add(
                     name,
                     new Obb2d(new(x, y, 0), halfLength, halfWidth),
-                    Scene.DefaultStyle with { Model = url }));
+                    Scene.DefaultStyle with
+                    {
+                        Model = url,
+                        ModelBoundsCenter = boundsCenter
+                    }));
         });
         await Select(ids);
 
         // In rows along +X, as many as the square root of their count rounded
         // up, each column as long and each row as wide as its largest, 1 m
         // apart, centered where their files place them, so one alone stays put.
-        static IEnumerable<ImportedModel> Arrange(ImportedModel[] models)
+        static IEnumerable<Point2d> ComputeBoxCenters(ImportedModel[] models)
         {
             var rowCount = (int)Math.Ceiling(Math.Sqrt(models.Length));
             var columnCount = (models.Length + rowCount - 1) / rowCount;
@@ -202,13 +206,11 @@
 
             var columnCenterXs = ComputeSpanCenters(columnLengths);
             var rowCenterYs = ComputeSpanCenters(rowWidths);
-            var centerX = models.Average(model => model.X);
-            var centerY = models.Average(model => model.Y);
-            return models.Select((model, modelIndex) => model with
-            {
-                X = centerX + columnCenterXs[modelIndex % columnCount],
-                Y = centerY + rowCenterYs[modelIndex / columnCount]
-            });
+            var centerX = models.Average(model => model.BoundsCenter.X);
+            var centerY = models.Average(model => model.BoundsCenter.Y);
+            return models.Select((_, modelIndex) => new Point2d(
+                centerX + columnCenterXs[modelIndex % columnCount],
+                centerY + rowCenterYs[modelIndex / columnCount]));
         }
 
         // The centers of spans laid end to end, 1 m apart, around 0.
@@ -270,8 +272,7 @@
     private sealed record ImportedModel(
         string Name,
         Uri Url,
-        double X,
-        double Y,
+        Point2d BoundsCenter,
         double HalfLength,
         double HalfWidth);
 }

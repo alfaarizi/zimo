@@ -88,7 +88,7 @@
 
         // Whether an owner has a property. A model draws in place of its box, so
         // without the box's fill, and a mesh in its own colors. What a model
-        // draws is set by Add Collider.
+        // draws is set by Add Collider, and its bounds' center by its file.
         static bool HasProperty(object owner, EditableProperty property)
             => owner switch
             {
@@ -100,7 +100,8 @@
                         Display: ModelDisplayMode.Mesh
                     },
                     nameof(VisualStyle.FillMode) => style.Model is null,
-                    nameof(VisualStyle.Display) => false,
+                    nameof(VisualStyle.ModelBoundsCenter)
+                        or nameof(VisualStyle.Display) => false,
                     _ => true
                 },
                 _ => true

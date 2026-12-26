@@ -205,8 +205,7 @@ export async function importModels(input) {
             return {
                 name: file.name.replace(/\.[^.]*$/, '') || 'model',
                 url,
-                x: center.x,
-                y: center.y,
+                boundsCenter: { x: center.x, y: center.y },
                 halfLength: size.x / 2,
                 halfWidth: size.y / 2
             };

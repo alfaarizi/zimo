@@ -2,20 +2,30 @@ using Zimo.Core.Numerics;
 
 namespace Zimo.Planning.CollisionDetection;
 
-/// <summary>Represents a collision shape at a pose in the scene.</summary>
-/// <param name="Id">The unique identifier of the object.</param>
+/// <summary>
+/// Represents an object's collision geometry, pose, and optional collision filters.
+/// </summary>
+/// <param name="Id">The object's unique ID in the scene.</param>
 /// <param name="Shape">The object's collision geometry.</param>
-/// <param name="Pose">The pose of the shape in scene coordinates.</param>
-/// <param name="TouchLinkObjectId">
-/// The ID of the object with a link that this object may touch, if any.
+/// <param name="Pose">The pose of the object's shape in scene coordinates.</param>
+/// <param name="CollisionGroupId">
+/// The ID of the collision group assigned to some of this object's prisms, if any.
 /// </param>
-/// <param name="TouchLinkPrismIndices">The prism indices of that link.</param>
+/// <param name="CollisionGroupPrismIndices">
+/// The indices of this object's prisms that belong to the collision group.
+/// </param>
+/// <param name="FilteredCollisionGroupId">
+/// The ID of the group whose prisms are allowed to touch this object
+/// without causing a collision, if any.
+/// </param>
 /// <remarks>
-/// Based on FCL's CollisionObject and MoveIt's World::Object and touch links.
+/// Based on FCL's CollisionObject, MoveIt's World::Object, and OpenUSD's
+/// collision groups.
 /// </remarks>
 public sealed record CollisionObject(
     string Id,
     CompoundShape Shape,
     Pose2d Pose,
-    string? TouchLinkObjectId = null,
-    IReadOnlySet<int>? TouchLinkPrismIndices = null);
+    string? CollisionGroupId = null,
+    IReadOnlySet<int>? CollisionGroupPrismIndices = null,
+    string? FilteredCollisionGroupId = null);

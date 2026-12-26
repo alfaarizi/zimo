@@ -56,34 +56,52 @@ public sealed class PlanningScene
 
     /// <summary>Checks for collisions between objects in the scene.</summary>
     /// <returns>The intersecting prism indices for each colliding object.</returns>
-    /// <remarks>A tug may touch its towed aircraft's towed gear prisms.</remarks>
+    /// <remarks>
+    /// A coupled tug may touch the towed gear of its aircraft.
+    /// An uncoupled tug may touch the towed gear of any uncoupled aircraft.
+    /// </remarks>
     public CollisionResult CheckCollision()
     {
+        // Group the towed gear of all uncoupled aircraft under a reserved empty ID.
+        const string UntowedGroupId = "";
+
         List<CollisionObject> collisionObjects = [.. CollisionObjectsById.Values];
+        HashSet<string> towedAircraftIds = new(StringComparer.Ordinal);
         foreach (var (id, description, pose, _, aircraftId) in TugsById.Values)
-            if (CreateCollisionObject(id, description, pose) is { } tug)
-                collisionObjects.Add(aircraftId is null
-                    ? tug
-                    : tug with
-                    {
-                        TouchLinkObjectId = aircraftId,
-                        TouchLinkPrismIndices = AircraftById[aircraftId]
-                            .Description.TowedGearPrismIndices
-                    });
+        {
+            AddVehicle(
+                id,
+                description,
+                pose,
+                filteredCollisionGroupId: aircraftId ?? UntowedGroupId);
+            if (aircraftId is not null)
+                towedAircraftIds.Add(aircraftId);
+        }
         foreach (var (id, description, pose) in AircraftById.Values)
-            if (CreateCollisionObject(id, description, pose) is { } aircraft)
-                collisionObjects.Add(aircraft);
+            AddVehicle(
+                id,
+                description,
+                pose,
+                collisionGroupId: towedAircraftIds.Contains(id)
+                    ? id
+                    : UntowedGroupId);
         return _collisionEnvironment.CheckCollision(collisionObjects);
 
-        static CollisionObject? CreateCollisionObject<TInfo>(
+        void AddVehicle<TInfo>(
             string id,
             VehicleDescription<TInfo> description,
-            Pose2d pose)
-            => description.CollisionShape is { } shape
-                ? new(
+            Pose2d pose,
+            string? collisionGroupId = null,
+            string? filteredCollisionGroupId = null)
+        {
+            if (description.CollisionShape is { } shape)
+                collisionObjects.Add(new(
                     id,
                     shape,
-                    pose.TransformPose(description.VisualMeshOrigin))
-                : null;
+                    pose.TransformPose(description.VisualMeshOrigin),
+                    collisionGroupId,
+                    description.TowedGearPrismIndices,
+                    filteredCollisionGroupId));
+        }
     }
 }

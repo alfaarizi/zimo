@@ -44,8 +44,9 @@ public class PlanningSceneTests
     [Theory]
     [InlineData(10, "aircraft", false)]
     [InlineData(10, "other", true)]
-    [InlineData(10, null, true)]
+    [InlineData(10, null, false)]
     [InlineData(0, "aircraft", true)]
+    [InlineData(0, null, true)]
     public void CheckCollision_TugOnAnAircraft_MayTouchOnlyItsTowedGear(
         double tugX,
         string? towedAircraftId,
@@ -63,8 +64,8 @@ public class PlanningSceneTests
                     TowedAircraftId = towedAircraftId
                 }],
                 [
-                    new("aircraft", AircraftDescription, default),
-                    new("other", AircraftDescription, new(0, 50, 0))
+                    new("other", AircraftDescription, new(0, 50, 0)),
+                    new("aircraft", AircraftDescription, default)
                 ]);
 
             Assert.Equal(isCollision, scene.CheckCollision().IsCollision);
@@ -96,17 +97,36 @@ public class PlanningSceneTests
     }
 
     [Fact]
-    public void CheckCollision_TugLettingGoInPlace_CollidesWithTheTowedGear()
+    public void CheckCollision_AnotherTugTowsTheAircraft_CollidesWithItsTowedGear()
     {
         var scene = new PlanningScene();
-        var tug = new Tug("tug", TugDescription, new(10, 0, 0), 0, "aircraft");
+        var tug = new Tug("tug", TugDescription, new(10, 0, 0));
+        var otherTug = new Tug("otherTug", TugDescription, new(0, 50, 0));
         Aircraft[] aircraft = [new("aircraft", AircraftDescription, default)];
-        scene.Update([], [tug], aircraft);
+        scene.Update([], [tug, otherTug], aircraft);
         Assert.False(scene.CheckCollision().IsCollision);
 
-        scene.Update([], [tug with { TowedAircraftId = null }], aircraft);
+        scene.Update(
+            [], [tug, otherTug with { TowedAircraftId = "aircraft" }], aircraft);
 
-        Assert.True(scene.CheckCollision().IsCollision);
+        Assert.Equal(
+            ["tug", "aircraft"],
+            scene.CheckCollision().CollidingPrismIndicesById.Keys);
+    }
+
+    [Fact]
+    public void CheckCollision_UntowedAircraft_CollidesAtItsTowedGearWithNonTugs()
+    {
+        var scene = new PlanningScene();
+        var aircraft = new Aircraft("aircraft", AircraftDescription, default);
+
+        scene.Update([new("obstacle", Cube, new(10, 0, 0))], [], [aircraft]);
+        Assert.Equal(
+            [1], scene.CheckCollision().CollidingPrismIndicesById["aircraft"]);
+
+        scene.Update([], [], [aircraft, aircraft with { Id = "other" }]);
+        Assert.Equal(
+            [0, 1], scene.CheckCollision().CollidingPrismIndicesById["aircraft"]);
     }
 
     [Fact]
