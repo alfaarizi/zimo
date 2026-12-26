@@ -134,6 +134,46 @@ public sealed class CompoundShape
     }
 
     /// <summary>
+    /// Splits prisms along the edges of a square inside the cylinder's footprint
+    /// to isolate the portions fully contained in the cylinder.
+    /// </summary>
+    /// <param name="cylinder">The cylinder defining the region to isolate.</param>
+    /// <returns>
+    /// A new shape with each prism split only if a fully contained portion
+    /// can be isolated.
+    /// </returns>
+    public CompoundShape SplitAt(Cylinder3d cylinder)
+    {
+        // Slightly below 1/√2 to keep the corners inside the circle
+        // despite rounding.
+        const double HalfWidthToRadiusRatio = 0.7;
+
+        var (center, radius) = cylinder.Footprint;
+        return new([.. Prisms.SelectMany(SplitPrism)]);
+
+        IEnumerable<ConvexPrism3d> SplitPrism(ConvexPrism3d prism)
+        {
+            var inside = prism;
+            List<ConvexPrism3d> parts = [];
+            Point2d[] normals = [new(1, 0), new(0, 1), new(-1, 0), new(0, -1)];
+            foreach (var normal in normals)
+            {
+                if (cylinder.Contains(inside))
+                    break;
+
+                var edgePoint = center + HalfWidthToRadiusRatio * radius * normal;
+                if (inside.Footprint.Clip(edgePoint, -1 * normal) is { } outside)
+                    parts.Add(new(outside, prism.MinZ, prism.MaxZ));
+                if (inside.Footprint.Clip(edgePoint, normal) is not { } remaining)
+                    return [prism];
+
+                inside = new(remaining, prism.MinZ, prism.MaxZ);
+            }
+            return cylinder.Contains(inside) ? [.. parts, inside] : [prism];
+        }
+    }
+
+    /// <summary>
     /// Collects the indices of intersecting prisms in both shapes.
     /// </summary>
     /// <param name="pose">The pose of this shape.</param>
@@ -145,9 +185,13 @@ public sealed class CompoundShape
     /// <param name="otherCollidingPrismIndices">
     /// The set that receives intersecting prism indices for the other shape.
     /// </param>
+    /// <param name="ignoredPrismIndices">
+    /// The prism indices of this shape that may touch those in
+    /// <paramref name="ignoredOtherPrismIndices"/>, if any.
+    /// </param>
     /// <param name="ignoredOtherPrismIndices">
-    /// The prism indices to skip in the other shape, or
-    /// <see langword="null"/> to test all prisms.
+    /// The prism indices of the other shape that may touch those in
+    /// <paramref name="ignoredPrismIndices"/>, if any.
     /// </param>
     /// <remarks>
     /// Touching counts as intersection. Both sets retain their existing entries.
@@ -158,6 +202,7 @@ public sealed class CompoundShape
         Pose2d otherPose,
         HashSet<int> collidingPrismIndices,
         HashSet<int> otherCollidingPrismIndices,
+        IReadOnlySet<int>? ignoredPrismIndices = null,
         IReadOnlySet<int>? ignoredOtherPrismIndices = null)
     {
         if (_boundingCylinders.Length == 0 || other._boundingCylinders.Length == 0)
@@ -186,7 +231,8 @@ public sealed class CompoundShape
             {
                 var prismIndex = _prismIndices[nodeIndex];
                 var otherPrismIndex = other._prismIndices[otherNodeIndex];
-                if (ignoredOtherPrismIndices?.Contains(otherPrismIndex) != true
+                if (!(ignoredOtherPrismIndices?.Contains(otherPrismIndex) == true
+                        && ignoredPrismIndices?.Contains(prismIndex) == true)
                     && Prisms[prismIndex].Footprint.Intersects(
                         other.Prisms[otherPrismIndex].Footprint,
                         relativePose))

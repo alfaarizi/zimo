@@ -302,6 +302,40 @@ public readonly record struct ConvexPolygon2d
         }
     }
 
+    /// <summary>Clips the polygon against a line.</summary>
+    /// <param name="linePoint">A point on the clipping line.</param>
+    /// <param name="lineNormal">
+    /// The normal pointing toward the discarded side.
+    /// </param>
+    /// <returns>
+    /// The polygon on the retained side of the line, or <see langword="null"/>
+    /// if fewer than <see cref="MinVertexCount"/> vertices remain.
+    /// </returns>
+    /// <remarks>
+    /// Reducing the result to <see cref="MaxVertexCount"/> vertices may
+    /// slightly enlarge it.
+    /// </remarks>
+    public ConvexPolygon2d? Clip(Point2d linePoint, Point2d lineNormal)
+    {
+        List<Point2d> points = [];
+        for (var vertexIndex = 0; vertexIndex < Vertices.Length; vertexIndex++)
+        {
+            var start = Vertices[vertexIndex];
+            var end = Vertices[(vertexIndex + 1) % Vertices.Length];
+            var startDistance = Point2d.Dot(lineNormal, start - linePoint);
+            var endDistance = Point2d.Dot(lineNormal, end - linePoint);
+            if (startDistance <= 0)
+                points.Add(start);
+            if (startDistance * endDistance < 0)
+                points.Add(start
+                    + startDistance / (startDistance - endDistance) * (end - start));
+        }
+        return ComputeEnclosingVertices([.. points])
+            is { Length: >= MinVertexCount } vertices
+                ? new(vertices)
+                : null;
+    }
+
     /// <summary>
     /// Indicates whether two polygons have the same vertices in the same order.
     /// </summary>

@@ -305,10 +305,27 @@ public class PlanningSceneMonitorTests
                 .Select(box => box with { Id = $"other_{box.Id}" })
         ]);
 
+        // A towbar keeps the hitch away from the towed gears.
         var indicesById = tow.Monitor.CheckCollision();
-        Assert.Equal([0], indicesById["tug/collider/prisms"]);
+        Assert.Equal(
+            tow.Vehicle.TugInfo.TowbarLength is null,
+            indicesById.ContainsKey("tug/collider/prisms"));
         Assert.Equal([0, 1], indicesById["aircraft/collider/prisms"]);
         Assert.Equal([0, 1], indicesById["other_aircraft/collider/prisms"]);
+    }
+
+    [Fact]
+    public void SetCollider_PrismPastATugsHitch_GetsItInParts()
+    {
+        var tow = new Tow("lektro_ap8800sda_ez", "cessna_172");
+        var tugUrl = tow.Scene["tug"].Style.Model!.OriginalString;
+        var collider = new CompoundShape(
+        [
+            new(new([new(-3, 0), new(3, 0), new(3, 0.1), new(-3, 0.1)]), 0, 0.1)
+        ]);
+
+        Assert.Same(collider, tow.Monitor.SetCollider("crate.glb", collider));
+        Assert.Equal(3, tow.Monitor.SetCollider(tugUrl, collider).Prisms.Length);
     }
 
     [Fact]
@@ -515,12 +532,11 @@ public class PlanningSceneMonitorTests
                 .. Scene.Boxes
             ]);
 
-        // Colliders, in their models' frames, of a cube where the tug holds the
-        // towed gear, and of the towed gear, with a cube of the fuselage far
-        // over the tug's.
+        // Colliders, in their models' frames, of a cube at the tug's hitch, and of
+        // the towed gear, with a cube of the fuselage far over the tug's.
         public void LoadColliders()
         {
-            SetCollider(_tug, _tug.Info.GetCouplingPoint(default, 0), 0);
+            SetCollider(_tug, _tug.Info.GetHitch(default), 0);
             SetCollider(
                 _aircraft, _aircraft.Info.GetCouplingPoint(default), 0, 5);
 

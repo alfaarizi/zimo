@@ -57,8 +57,8 @@ public sealed class PlanningScene
     /// <summary>Checks for collisions between objects in the scene.</summary>
     /// <returns>The intersecting prism indices for each colliding object.</returns>
     /// <remarks>
-    /// A coupled tug may touch the towed gear of its aircraft.
-    /// An uncoupled tug may touch the towed gear of any uncoupled aircraft.
+    /// A coupled tug's hitch may touch the towed gear of its aircraft.
+    /// An uncoupled tug's hitch may touch the towed gear of any uncoupled aircraft.
     /// </remarks>
     public CollisionResult CheckCollision()
     {
@@ -100,7 +100,7 @@ public sealed class PlanningScene
                     shape,
                     pose.TransformPose(description.VisualMeshOrigin),
                     collisionGroupId,
-                    description.TowedGearPrismIndices,
+                    description.CouplingPrismIndices,
                     filteredCollisionGroupId));
         }
     }

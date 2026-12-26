@@ -48,6 +48,29 @@ public class VehicleDescriptionLoaderTests
     }
 
     [Theory]
+    [InlineData("lektro_ap8800sda_ez", 0.8, 0.65)]
+    [InlineData("mototok_twin_7500_ng", 0.65, 0.4)]
+    public void LoadTugDescription_TowbarlessPackage_HasItsHitch(
+        string tugName,
+        double radius,
+        double maxZ)
+    {
+        var description = Playground.LoadTug(tugName);
+
+        var hitch = description.Hitch!.Value;
+        Assert.Equal(
+            description.Info.GetHitch(default), hitch.Footprint.Center);
+        Assert.Equal(radius, hitch.Footprint.Radius);
+        // Under the lowest prisms, which reach a voxel's half below the floor.
+        Assert.Equal(-0.05, hitch.MinZ, 1e-12);
+        Assert.Equal(maxZ, hitch.MaxZ, 1e-12);
+    }
+
+    [Fact]
+    public void LoadTugDescription_PackageWithATowbar_HasNoHitch()
+        => Assert.Null(Playground.LoadTug("eagle_ett_12").Hitch);
+
+    [Theory]
     [InlineData("cessna_172", 1.651, 0.5236)]
     [InlineData("dassault_falcon_7x", 9.87, 1.7453)]
     [InlineData("pilatus_pc_24", 7.036, 1.0472)]

@@ -269,12 +269,13 @@
     [JSInvokable]
     public async Task<string> SetModelCollider(string url, byte[] serializedPrisms)
     {
-        var collider = new CompoundShape(
-        [
-            .. ConvexPrismSerializer.Deserialize(
-                MemoryMarshal.Cast<byte, double>(serializedPrisms))
-        ]);
-        _monitor.SetCollider(url, collider);
+        var collider = _monitor.SetCollider(
+            url,
+            new(
+            [
+                .. ConvexPrismSerializer.Deserialize(
+                    MemoryMarshal.Cast<byte, double>(serializedPrisms))
+            ]));
         Scene.ApplyRules();
         await SceneChanged.InvokeAsync();
         return JsonSerializer.Serialize(

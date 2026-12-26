@@ -15,7 +15,7 @@ namespace Zimo.Planning.CollisionDetection;
 /// The indices of this object's prisms that belong to the collision group.
 /// </param>
 /// <param name="FilteredCollisionGroupId">
-/// The ID of the group whose prisms are allowed to touch this object
+/// The ID of the group whose prisms are allowed to touch this object's group
 /// without causing a collision, if any.
 /// </param>
 /// <remarks>

@@ -74,6 +74,7 @@ internal sealed class CollisionEnvironment
                 otherObject.Pose,
                 prismIndices,
                 otherPrismIndices,
+                collisionObject.CollisionGroupPrismIndices,
                 otherObject.CollisionGroupId
                     == collisionObject.FilteredCollisionGroupId
                         ? otherObject.CollisionGroupPrismIndices

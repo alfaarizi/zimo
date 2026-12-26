@@ -81,6 +81,65 @@ public sealed class CompoundShapeTests
         }
     }
 
+    // The square inscribed in the cylinder reaches from (1.3, -0.7) to (2.7, 0.7).
+    [Fact]
+    public void SplitAt_PrismsInAndAroundTheCylinder_SplitsOnlyThoseReachingIn()
+    {
+        var shape = new CompoundShape(
+        [
+            // Reaches in.
+            CreateBox(0, 5, 0, 1, 4),
+            // Inside, though across the square.
+            CreateBox(1.1, 2.9, -0.2, 0.2, 4),
+            // Beside the square, though partly inside.
+            CreateBox(0, 5, 0.705, 0.71, 4),
+            // Too high.
+            CreateBox(0, 5, 0, 1, 5)
+        ]);
+
+        // A second time changes nothing.
+        var cylinder = new Cylinder3d(new(new(2, 0), 1), 3, 4);
+        var prisms = shape.SplitAt(cylinder).SplitAt(cylinder).Prisms;
+
+        double[][] expectedExtents =
+        [
+            [2.7, 5, 0, 1, 4],
+            [0, 2.7, 0.7, 1, 4],
+            [0, 1.3, 0, 0.7, 4],
+            [1.3, 2.7, 0, 0.7, 4],
+            [1.1, 2.9, -0.2, 0.2, 4],
+            [0, 5, 0.705, 0.71, 4],
+            [0, 5, 0, 1, 5]
+        ];
+        Assert.Equal(expectedExtents.Length, prisms.Length);
+        foreach (var (extents, prism) in expectedExtents.Zip(prisms))
+        {
+            var vertices = prism.Footprint.Vertices;
+            Assert.Equal(extents[0], vertices.Min(vertex => vertex.X), 1e-12);
+            Assert.Equal(extents[1], vertices.Max(vertex => vertex.X), 1e-12);
+            Assert.Equal(extents[2], vertices.Min(vertex => vertex.Y), 1e-12);
+            Assert.Equal(extents[3], vertices.Max(vertex => vertex.Y), 1e-12);
+            Assert.Equal((3, extents[4]), (prism.MinZ, prism.MaxZ));
+        }
+
+        static ConvexPrism3d CreateBox(
+            double minX,
+            double maxX,
+            double minY,
+            double maxY,
+            double maxZ)
+            => new(
+                new(
+                [
+                    new(minX, minY),
+                    new(maxX, minY),
+                    new(maxX, maxY),
+                    new(minX, maxY)
+                ]),
+                3,
+                maxZ);
+    }
+
     [Fact]
     public void BoundingCircle_IsTheMinimumEnclosingCircle()
     {

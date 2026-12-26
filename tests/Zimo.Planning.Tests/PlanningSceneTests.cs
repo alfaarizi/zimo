@@ -21,11 +21,15 @@ public class PlanningSceneTests
             CollisionShape = new([CreateCube(0), CreateCube(-10)])
         };
 
+    // Its hitch is at its base link, at one end of its only prism, 5.5 m long.
     private static readonly VehicleDescription<TugInfo> TugDescription
         = new VehicleDescription<TugInfo>(
-            new(MotionModel.DifferentialDrive, 0), "tug.glb", default)
+            new(MotionModel.DifferentialDrive, 0),
+            "tug.glb",
+            new(1, 0, 0),
+            Hitch: new(new(default, 1), 0, 1))
         {
-            CollisionShape = Cube
+            CollisionShape = new([CreatePrism(-1.5, 4)])
         };
 
     [Fact]
@@ -47,7 +51,12 @@ public class PlanningSceneTests
     [InlineData(10, null, false)]
     [InlineData(0, "aircraft", true)]
     [InlineData(0, null, true)]
-    public void CheckCollision_TugOnAnAircraft_MayTouchOnlyItsTowedGear(
+    [InlineData(10.8, null, false)]
+    [InlineData(9.2, "aircraft", true)]
+    [InlineData(9.2, null, true)]
+    [InlineData(6, "aircraft", true)]
+    [InlineData(6, null, true)]
+    public void CheckCollision_TugOnAnAircraft_MayTouchOnlyItsTowedGearAtItsHitch(
         double tugX,
         string? towedAircraftId,
         bool isCollision)
@@ -97,6 +106,25 @@ public class PlanningSceneTests
     }
 
     [Fact]
+    public void CheckCollision_TugWithoutAHitch_CollidesWithTheTowedGear()
+    {
+        var scene = new PlanningScene();
+
+        scene.Update(
+            [],
+            [
+                new(
+                    "tug",
+                    TugDescription with { Hitch = null, CollisionShape = Cube },
+                    new(10, 0, 0))
+            ],
+            [new("aircraft", AircraftDescription, default)]);
+
+        Assert.Equal(
+            [1], scene.CheckCollision().CollidingPrismIndicesById["aircraft"]);
+    }
+
+    [Fact]
     public void CheckCollision_AnotherTugTowsTheAircraft_CollidesWithItsTowedGear()
     {
         var scene = new PlanningScene();
@@ -143,13 +171,16 @@ public class PlanningSceneTests
     }
 
     private static ConvexPrism3d CreateCube(double x)
+        => CreatePrism(x - 0.5, x + 0.5);
+
+    private static ConvexPrism3d CreatePrism(double minX, double maxX)
         => new(
             new(
             [
-                new(x - 0.5, -0.5),
-                new(x + 0.5, -0.5),
-                new(x + 0.5, 0.5),
-                new(x - 0.5, 0.5)
+                new(minX, -0.5),
+                new(maxX, -0.5),
+                new(maxX, 0.5),
+                new(minX, 0.5)
             ]),
             0,
             1);

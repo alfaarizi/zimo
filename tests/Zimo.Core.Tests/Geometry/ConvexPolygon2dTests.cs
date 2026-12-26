@@ -87,6 +87,40 @@ public sealed class ConvexPolygon2dTests
         Assert.All(points, point => Assert.True(Contains(polygon, point)));
     }
 
+    [Fact]
+    public void Clip_RandomPolygons_KeepsThePartBehindTheLine()
+    {
+        // Few enough that no part exceeds the vertex limit, which would enlarge it.
+        const int CornerCount = 6;
+
+        var random = new Random(Seed);
+        for (var polygonIndex = 0; polygonIndex < CloudCount; polygonIndex++)
+        {
+            var polygon = new ConvexPolygon2d(
+                ConvexPolygon2d.ComputeEnclosingVertices(CreatePoints(CornerCount)));
+            var linePoint = CreatePoints(1)[0];
+            var (sin, cos) = Math.SinCos(Math.Tau * random.NextDouble());
+
+            var part = polygon.Clip(linePoint, new(cos, sin));
+
+            Assert.Equal(
+                polygon.Vertices.Any(vertex => GetDistance(vertex) < 0),
+                part is not null);
+            Assert.All(part?.Vertices ?? [], vertex => Assert.True(
+                Contains(polygon, vertex) && GetDistance(vertex) <= EdgeTolerance));
+            foreach (var point in CreatePoints(PointCount))
+                if (Contains(polygon, point) && GetDistance(point) < 0)
+                    Assert.True(Contains(part!.Value, point));
+
+            double GetDistance(Point2d point)
+                => Point2d.Dot(new(cos, sin), point - linePoint);
+        }
+
+        Point2d[] CreatePoints(int count)
+            => [.. Enumerable.Range(0, count)
+                .Select(_ => new Point2d(random.NextDouble(), random.NextDouble()))];
+    }
+
     private static bool Contains(ConvexPolygon2d polygon, Point2d point)
     {
         var vertices = polygon.Vertices;

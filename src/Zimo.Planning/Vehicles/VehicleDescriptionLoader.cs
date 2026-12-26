@@ -7,13 +7,21 @@ using Zimo.Core.Geometry;
 namespace Zimo.Planning.Vehicles;
 
 /// <summary>
-/// Loads vehicle descriptions from the text of a package's
-/// <c>vehicle_info.param.yaml</c> and <c>vehicle.urdf</c>.
+/// Loads vehicle descriptions from <c>vehicle_info.param.yaml</c>
+/// and <c>vehicle.urdf</c>.
 /// </summary>
 /// <remarks>Based on Autoware's vehicle description packages.</remarks>
 public static class VehicleDescriptionLoader
 {
-    /// <summary>Loads a tug's description.</summary>
+    /// <summary>
+    /// Loads a tug's geometry, kinematic limits, and visual model.
+    /// </summary>
+    /// <param name="vehicleInfoYaml">
+    /// The YAML text defining the tug's motion model and parameters.
+    /// </param>
+    /// <param name="urdf">
+    /// The URDF text defining the visual mesh and optional hitch cylinder.
+    /// </param>
     public static VehicleDescription<TugInfo> LoadTugDescription(
         string vehicleInfoYaml,
         string urdf)
@@ -27,7 +35,10 @@ public static class VehicleDescriptionLoader
                 ParseOptional("max_steer_angle") ?? 0,
                 ParseOptional("max_towbar_angle"),
                 ParseOptional("towbar_length")),
-            urdf);
+            urdf) with
+        {
+            Hitch = ReadCollisionCylinder(urdf)
+        };
 
         double? ParseOptional(string name)
             => parametersByName.TryGetValue(name, out var text)
@@ -35,7 +46,18 @@ public static class VehicleDescriptionLoader
                 : null;
     }
 
-    /// <summary>Loads an aircraft's description.</summary>
+    /// <summary>
+    /// Loads an aircraft's geometry, towing limit, and visual model.
+    /// </summary>
+    /// <param name="vehicleInfoYaml">
+    /// The YAML text defining the wheelbase and towing angle limit.
+    /// </param>
+    /// <param name="urdf">
+    /// The URDF text defining the visual mesh and towed gear cylinder.
+    /// </param>
+    /// <exception cref="FormatException">
+    /// The URDF does not specify a collision cylinder for the towed gear.
+    /// </exception>
     public static VehicleDescription<AircraftInfo> LoadAircraftDescription(
         string vehicleInfoYaml,
         string urdf)
@@ -47,38 +69,13 @@ public static class VehicleDescriptionLoader
                 ParseDouble(parametersByName["max_towing_angle"])),
             urdf) with
         {
-            TowedGear = ReadTowedGear()
+            TowedGear = ReadCollisionCylinder(urdf)
+                ?? throw new FormatException(
+                    "The URDF needs a collision cylinder for the towed gear.")
         };
-
-        // Reads the collision cylinder of the towed gear's link and the joint that
-        // places the link in the base link.
-        Cylinder3d ReadTowedGear()
-        {
-            using var reader = XmlReader.Create(new StringReader(urdf));
-            reader.ReadToFollowing("collision");
-            reader.ReadToFollowing("origin");
-            var centerZ = ReadVector(reader, "xyz")[2];
-            reader.ReadToFollowing("cylinder");
-            var radius = ReadDimension("radius");
-            var halfLength = ReadDimension("length") / 2;
-            reader.ReadToFollowing("joint");
-            reader.ReadToFollowing("origin");
-            var position = ReadVector(reader, "xyz");
-            centerZ += position[2];
-            return new(
-                new(new(position[0], position[1]), radius),
-                centerZ - halfLength,
-                centerZ + halfLength);
-
-            double ReadDimension(string name)
-                => ParseDouble(reader.GetAttribute(name)
-                    ?? throw new FormatException(
-                        "The URDF needs a collision cylinder for the towed gear."));
-        }
     }
 
-    // Pairs each scalar with the scalar after it. One before a mapping names a
-    // level, not a parameter.
+    // Read scalar key-value pairs and skip keys that introduce nested mappings.
     private static Dictionary<string, string> ReadParameters(string vehicleInfoYaml)
     {
         Dictionary<string, string> parametersByName = new(StringComparer.Ordinal);
@@ -91,7 +88,7 @@ public static class VehicleDescriptionLoader
         return parametersByName;
     }
 
-    // Reads the URDF's visual mesh and its origin, seen from above.
+    // Read the visual mesh and project its origin onto the XY plane.
     private static VehicleDescription<TInfo> CreateDescription<TInfo>(
         TInfo info,
         string urdf)
@@ -107,6 +104,29 @@ public static class VehicleDescriptionLoader
                 ?? throw new FormatException(
                     "The URDF needs a visual origin and mesh."),
             new(position[0], position[1], rotation[2]));
+    }
+
+    // Read the hitch or towed gear cylinder and apply the joint offset
+    // to express it in the base link frame.
+    private static Cylinder3d? ReadCollisionCylinder(string urdf)
+    {
+        using var reader = XmlReader.Create(new StringReader(urdf));
+        reader.ReadToFollowing("collision");
+        reader.ReadToFollowing("origin");
+        var centerZ = ReadVector(reader, "xyz")[2];
+        if (!reader.ReadToFollowing("cylinder"))
+            return null;
+
+        var radius = ParseDouble(reader.GetAttribute("radius")!);
+        var halfLength = ParseDouble(reader.GetAttribute("length")!) / 2;
+        reader.ReadToFollowing("joint");
+        reader.ReadToFollowing("origin");
+        var position = ReadVector(reader, "xyz");
+        centerZ += position[2];
+        return new(
+            new(new(position[0], position[1]), radius),
+            centerZ - halfLength,
+            centerZ + halfLength);
     }
 
     // URDF defaults omitted position and rotation vectors to zero.

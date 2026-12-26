@@ -7,4 +7,17 @@
       </geometry>
     </visual>
   </link>
+  <link name="hitch">
+    <collision>
+      <origin xyz="0 0 0.3"/>
+      <geometry>
+        <cylinder radius="0.8" length="0.7"/>
+      </geometry>
+    </collision>
+  </link>
+  <joint name="hitch_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="hitch"/>
+    <origin xyz="-0.584 0 0"/>
+  </joint>
 </robot>

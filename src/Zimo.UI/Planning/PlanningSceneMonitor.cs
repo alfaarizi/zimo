@@ -48,19 +48,23 @@ internal sealed class PlanningSceneMonitor
 
     /// <summary>
     /// Sets the collider of the model at <paramref name="url"/>, in the model's
-    /// frame.
+    /// frame, and gets it with a tug's hitch split from its chassis.
     /// </summary>
-    public void SetCollider(string url, CompoundShape collider)
+    public CompoundShape SetCollider(string url, CompoundShape collider)
     {
-        _collidersByUrl[url] = collider;
         if (_tugDescriptionsByUrl.TryGetValue(url, out var tugDescription))
-            _tugDescriptionsByUrl[url]
-                = tugDescription with { CollisionShape = collider };
+        {
+            tugDescription = tugDescription with { CollisionShape = collider };
+            _tugDescriptionsByUrl[url] = tugDescription;
+            collider = tugDescription.CollisionShape;
+        }
         if (_aircraftDescriptionsByUrl.TryGetValue(
             url, out var aircraftDescription))
             _aircraftDescriptionsByUrl[url]
                 = aircraftDescription with { CollisionShape = collider };
+        _collidersByUrl[url] = collider;
         Version++;
+        return collider;
     }
 
     /// <summary>
