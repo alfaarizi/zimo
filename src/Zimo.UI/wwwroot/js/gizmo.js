@@ -1,4 +1,4 @@
-import * as THREE from './three.js';
+import * as THREE from '../lib/three/three.js';
 import { getNormalizedPointer } from './picking.js';
 
 export const FLOOR_PLANE = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);

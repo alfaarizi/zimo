@@ -1,11 +1,11 @@
-import * as THREE from './three.js';
+import * as THREE from '../lib/three/three.js';
 import {
     CSS2DObject,
     CSS2DRenderer,
     LineSegments2,
     OrbitControls,
     RoomEnvironment
-} from './three.js';
+} from '../lib/three/three.js';
 import {
     COLLIDING_COLOR,
     buildCollider,

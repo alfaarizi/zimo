@@ -1,4 +1,4 @@
-import * as THREE from './three.js';
+import * as THREE from '../lib/three/three.js';
 import { FLOOR_PLANE, HIGHLIGHT_COLOR } from './gizmo.js';
 import { getNormalizedPointer } from './picking.js';
 

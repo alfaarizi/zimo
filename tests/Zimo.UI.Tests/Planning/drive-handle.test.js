@@ -1,13 +1,12 @@
 // Run with node --test tests/Zimo.UI.Tests/Planning/drive-handle.test.js
 
 import assert from 'node:assert/strict';
-import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { after, test } from 'node:test';
+import { test } from 'node:test';
+import { createDriveHandle } from
+    '../../../src/Zimo.UI/wwwroot/js/drive-handle.js';
+import * as THREE from '../../../src/Zimo.UI/wwwroot/lib/three/three.js';
 
 const DEGREE = Math.PI / 180;
-const SOURCE_URL = new URL('../../../src/Zimo.UI/wwwroot/js/', import.meta.url);
 
 // The canvas shows this many meters a side from above, at these pixels a meter.
 const VIEW_SIZE = 100;
@@ -22,18 +21,6 @@ const HANDLE = {
 };
 // From the start of the handle to the middle of its head.
 const GRAB_DISTANCE = 4.8;
-
-// The modules beside the app's release of three.js, as Node imports no URLs.
-const modulesPath = await mkdtemp(join(tmpdir(), 'zimo-'));
-after(() => rm(modulesPath, { recursive: true }));
-for (const name of ['drive-handle.js', 'gizmo.js', 'picking.js'])
-    await copyFile(new URL(name, SOURCE_URL), join(modulesPath, name));
-const [threeUrl] = (await readFile(new URL('three.js', SOURCE_URL), 'utf8'))
-    .match(/https:[^']+/);
-await writeFile(
-    join(modulesPath, 'three.js'), await (await fetch(threeUrl)).text());
-const THREE = await import(join(modulesPath, 'three.js'));
-const { createDriveHandle } = await import(join(modulesPath, 'drive-handle.js'));
 
 // A drive handle seen from above, and the steps that it drives.
 function createScene(handle = HANDLE) {

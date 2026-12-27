@@ -1,4 +1,4 @@
-import * as THREE from './three.js';
+import * as THREE from '../lib/three/three.js';
 
 /**
  * The version of how colliders are built. Those stored by another version are

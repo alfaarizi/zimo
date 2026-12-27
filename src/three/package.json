@@ -1,0 +1,14 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild three.js --bundle --minify --format=esm --outfile=../Zimo.UI/wwwroot/lib/three/three.js",
+    "postbuild": "cd node_modules/three && cp LICENSE examples/jsm/libs/draco/gltf/draco_decoder.wasm examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js ../../../Zimo.UI/wwwroot/lib/three"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

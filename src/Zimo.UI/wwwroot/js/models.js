@@ -1,13 +1,12 @@
 import { COLLIDER_VERSION } from './colliders.js';
-import * as THREE from './three.js';
+import * as THREE from '../lib/three/three.js';
 import {
-    DRACO_DECODER_PATH,
     DRACOLoader,
     GLTFLoader,
     MeshoptDecoder,
     SkeletonUtils,
     STLLoader
-} from './three.js';
+} from '../lib/three/three.js';
 
 // By url, as promises.
 const assetsByUrl = new Map();
@@ -24,8 +23,9 @@ const coloredMaterial = Object.assign(material.clone(), {
     color: new THREE.Color(0xffffff),
     vertexColors: true
 });
+// The Draco decoder is fetched only for models compressed with it.
 const gltfLoader = new GLTFLoader()
-    .setDRACOLoader(new DRACOLoader().setDecoderPath(DRACO_DECODER_PATH))
+    .setDRACOLoader(new DRACOLoader().setDecoderPath('lib/three/'))
     .setMeshoptDecoder(MeshoptDecoder);
 const stlLoader = new STLLoader();
 const fileLoader = new THREE.FileLoader().setResponseType('arraybuffer');
