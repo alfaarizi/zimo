@@ -22,7 +22,12 @@ namespace Zimo.Planning.Vehicles;
 /// </param>
 /// <param name="Hitch">
 /// The hitch's collision cylinder in the base link frame, or
-/// <see langword="null"/> for aircraft and tugs with a towbar.
+/// <see langword="null"/> for aircraft.
+/// </param>
+/// <param name="Towbar">
+/// The towbar's collision geometry in its local frame, or
+/// <see langword="null"/> if absent. Its collision group contains the
+/// parts that may touch the hitch or towed gear.
 /// </param>
 /// <remarks>
 /// Based on URDF links, visual meshes, and MoveIt's robot description.
@@ -32,7 +37,8 @@ public sealed record VehicleDescription<TInfo>(
     string VisualMeshFilename,
     Pose2d VisualMeshOrigin,
     Cylinder3d? TowedGear = null,
-    Cylinder3d? Hitch = null)
+    Cylinder3d? Hitch = null,
+    CollisionObject? Towbar = null)
 {
     /// <summary>
     /// Gets or initializes the collision geometry in the model frame.

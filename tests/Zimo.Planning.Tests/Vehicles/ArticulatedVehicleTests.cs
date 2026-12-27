@@ -65,9 +65,9 @@ public class ArticulatedVehicleTests
     }
 
     [Theory]
-    [InlineData(80, true)]
-    [InlineData(-80, true)]
-    [InlineData(80.5, false)]
+    [InlineData(60, true)]
+    [InlineData(-60, true)]
+    [InlineData(60.5, false)]
     public void AreArticulationAnglesWithinLimits_TowbarAngle_ComparesWithItsMax(
         double towbarAngle,
         bool expected)

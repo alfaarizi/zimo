@@ -43,6 +43,14 @@ internal sealed class PlanningSceneMonitor
     private readonly Dictionary<string, CompoundShape> _collidersByUrl
         = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Gets the tugs' towbars, each with the URL that its boxes draw as its ID.
+    /// </summary>
+    public IEnumerable<CollisionObject> Towbars
+        => _tugDescriptionsByUrl.Values
+            .Select(description => description.Towbar)
+            .OfType<CollisionObject>();
+
     /// <summary>Incremented when a model's collider is set.</summary>
     public long Version { get; private set; }
 
@@ -174,7 +182,8 @@ internal sealed class PlanningSceneMonitor
                 var info = tug.Description.Info;
                 var straightCouplingPoint = info.GetCouplingPoint(tug.Pose, 0);
                 var couplingPoint
-                    = scene.TryGetBox(GetTowbarId(tug.Id), out var towbar)
+                    = tug.TowbarId is { } towbarId
+                        && scene.TryGetBox(towbarId, out var towbar)
                         ? info.GetCouplingPoint(
                             tug.Pose,
                             tug.Pose.Theta - towbar.Box.Pose.Theta)
@@ -249,10 +258,10 @@ internal sealed class PlanningSceneMonitor
     /// </summary>
     public IReadOnlyDictionary<string, int[]> CheckCollision()
         => _planningScene.CheckCollision().CollidingPrismIndicesById.ToDictionary(
-            collision => _planningScene.CollisionObjectsById.ContainsKey(
-                collision.Key)
-                    ? collision.Key
-                    : GetColliderId(collision.Key),
+            collision => _planningScene.TugsById.ContainsKey(collision.Key)
+                || _planningScene.AircraftById.ContainsKey(collision.Key)
+                    ? GetColliderId(collision.Key)
+                    : collision.Key,
             collision => collision.Value);
 
     /// <summary>Finds the ids of the towbars past their max angles.</summary>
@@ -260,8 +269,9 @@ internal sealed class PlanningSceneMonitor
     {
         List<string> ids = [];
         foreach (var tug in _planningScene.TugsById.Values)
-            if (!tug.Description.Info.IsTowbarAngleWithinLimits(tug.TowbarAngle))
-                ids.Add(GetTowbarId(tug.Id));
+            if (!tug.Description.Info.IsTowbarAngleWithinLimits(tug.TowbarAngle)
+                && tug.TowbarId is { } towbarId)
+                ids.Add(towbarId);
         return [.. ids];
     }
 
@@ -463,8 +473,6 @@ internal sealed class PlanningSceneMonitor
     private static string GetColliderId(string vehicleId)
         => $"{vehicleId}/{SceneExtensions.PrismsPath}";
 
-    private static string GetTowbarId(string tugId) => $"{tugId}/towbar";
-
     // A tug's drive handle's length, in meters.
     private static double GetDriveHandleLength(Scene scene, Tug tug)
     {
@@ -482,19 +490,28 @@ internal sealed class PlanningSceneMonitor
         double towbarAngle)
     {
         // The tube's width, in meters, and its gray.
-        const double TowbarWidth = 0.15;
+        const double TowbarWidth = 0.102;
         const uint TowbarColor = 0x89939f;
 
-        var info = tug.Description.Info;
-        return info.TowbarLength is { } towbarLength
-            ? new(
-                GetTowbarId(tug.Id),
-                new(
-                    info.GetTowbarPose(tugPose, towbarAngle),
-                    towbarLength / 2,
-                    TowbarWidth / 2),
-                new(TowbarColor, FillMode.Solid))
-            : null;
+        var (info, towbar) = (tug.Description.Info, tug.Description.Towbar);
+        if (towbar is null
+            || tug.TowbarId is not { } towbarId
+            || info.TowbarLength is not { } towbarLength)
+            return null;
+
+        return new(
+            towbarId,
+            new(
+                info.GetTowbarPose(tugPose, towbarAngle)
+                    .TransformPose(new(-towbarLength / 2, 0, 0)),
+                towbarLength / 2,
+                TowbarWidth / 2),
+            new(
+                TowbarColor,
+                FillMode.Solid,
+                Model: new(towbar.Id, UriKind.Relative),
+                ModelBoundsCenter: new(-towbarLength / 2, 0),
+                Display: ModelDisplayMode.Prisms));
     }
 
     // The object at id, with its parts, moved rigidly as a pose moves from

@@ -235,8 +235,11 @@ function createViewport() {
         function fitShadow() {
             scene.updateMatrixWorld();
             shadowCasterBox.makeEmpty();
-            for (const { visible, userData } of objectsById.values()) {
-                if (visible && userData.model?.visible && !userData.isCollider)
+            for (const { visible, isLineSegments, userData }
+                of objectsById.values()) {
+                if (visible
+                    && userData.model?.visible
+                    && !(userData.isCollider && isLineSegments))
                     shadowCasterBox.expandByObject(userData.model);
             }
             if (shadowCasterBox.isEmpty())
@@ -380,18 +383,23 @@ function createViewport() {
         requestRender();
     }
 
+    // Sets a collider that .NET has, not built from the model at url.
+    function setCollider(url, json) {
+        collidersByUrl.set(url, Promise.resolve(JSON.parse(json)));
+    }
+
     function setBoxes(json, selectedIds, activeId, hiddenIds) {
         // At a box's corner, apart from the labels of concentric objects, or over
         // the top of a model drawn in its place, as Starlight labels aircraft. The
         // parts of a collider go unlabeled. Based on Unreal and Unity, which draw
         // collision shapes without names.
-        function placeLabel(label, modelMaxZ, isCollider = false) {
-            label.visible = modelMaxZ === undefined || !isCollider;
-            if (modelMaxZ === undefined) {
+        function placeLabel(label, isModelVisible = false, asset = null) {
+            label.visible = !isModelVisible || asset !== null;
+            if (!isModelVisible) {
                 label.position.set(0.5, 0.5, 0);
                 label.center.set(0, 1);
-            } else {
-                label.position.set(0, 0, modelMaxZ);
+            } else if (asset) {
+                label.position.set(0, 0, asset.center.z + asset.size.z / 2);
                 label.center.set(0.5, 1);
             }
         }
@@ -402,7 +410,7 @@ function createViewport() {
         function setModel(object, url, display) {
             // The collider of the model at url, built off the UI thread once and
             // kept by .NET for collision checks.
-            function loadCollider(url, asset) {
+            function loadCollider(url) {
                 if (collidersByUrl.has(url))
                     return collidersByUrl.get(url);
 
@@ -413,7 +421,8 @@ function createViewport() {
                         if (storedPrisms)
                             return storedPrisms;
 
-                        const { positions, indices } = asset.extractMesh();
+                        const { positions, indices }
+                            = (await loadModel(url)).extractMesh();
                         const prisms = await buildCollider(positions, indices);
                         storeCollider(url, prisms);
                         return prisms;
@@ -432,29 +441,15 @@ function createViewport() {
 
             // As it is, its footprint centered on the box, drawn just after the box.
             // The box's scale, applied to its children, is undone.
-            function placeModel({ name, material, renderOrder, userData }) {
-                const {
-                    box,
-                    boundsCenter,
-                    asset: { center, size },
-                    model,
-                    label,
-                    isCollider
-                } = userData;
+            function placeModel({ material, renderOrder, userData }) {
+                const { box, boundsCenter, asset, model, label } = userData;
                 // Not on a flat box, which flattens its children, so the box stands
                 // in.
                 model.visible = box.halfWidth > 0 && box.halfLength > 0;
                 material.visible = !model.visible;
-                placeLabel(
-                    label,
-                    model.visible ? center.z + size.z / 2 : undefined,
-                    isCollider);
+                placeLabel(label, model.visible, asset);
                 if (!model.visible)
                     return;
-
-                if (isCollider)
-                    colorColliderPart(
-                        model, material.color, collidingIndicesById[name]);
 
                 const scaleX = 1 / (2 * box.halfLength);
                 const scaleY = 1 / (2 * box.halfWidth);
@@ -492,9 +487,13 @@ function createViewport() {
             if (!url)
                 return;
 
-            userData.loading = loadModel(url).then(async asset => {
+            userData.loading = (async () => {
+                const asset = isCollider ? null : await loadModel(url);
                 const model = isCollider
-                    ? createColliderPart(await loadCollider(url, asset), display)
+                    ? createColliderPart(
+                        await loadCollider(url),
+                        display,
+                        object.isLineSegments ? null : modelMaterial.clone())
                     : asset.create();
                 // Off the main thread where it can, not stalling its first draw.
                 await renderer.compileAsync(model, camera, scene);
@@ -510,11 +509,12 @@ function createViewport() {
                 userData.model = model;
                 model.matrixAutoUpdate = false;
                 object.add(model);
+                colorObject(object);
                 placeModel(object);
                 renderer.shadowMap.needsUpdate = true;
                 // Outlined only while its box is drawn.
                 setSelection(selection.selectedIds, selection.activeId);
-            }, console.error);
+            })().catch(console.error);
         }
 
         boxesRevision++;
@@ -551,7 +551,7 @@ function createViewport() {
             object.userData.boundsCenter = style.modelBoundsCenter;
             placeBox(object);
             object.userData.color = style.color;
-            colorBox(object);
+            colorObject(object);
             object.renderOrder = drawOrder.length;
             object.userData.revision = boxesRevision;
             setModel(object, style.model, style.display);
@@ -609,24 +609,23 @@ function createViewport() {
 
     function setCollisions(json) {
         collidingIndicesById = JSON.parse(json);
-        for (const { name, material, userData } of objectsById.values()) {
-            if (userData.model && userData.display === 'Prisms')
-                colorColliderPart(
-                    userData.model, material.color, collidingIndicesById[name]);
-        }
+        objectsById.forEach(colorObject);
         requestRender();
     }
 
     // Red past its max angle, apart from its style, which undo would record.
-    function colorBox({ name, material, userData }) {
+    function colorObject({ name, material, userData }) {
+        const { color, model, isCollider } = userData;
         material.color.setHex(limitViolationIds.includes(name)
             ? COLLIDING_COLOR
-            : userData.color);
+            : color);
+        if (model && isCollider)
+            colorColliderPart(model, material.color, collidingIndicesById[name]);
     }
 
     function setLimitViolations(ids) {
         limitViolationIds = ids;
-        objectsById.forEach(colorBox);
+        objectsById.forEach(colorObject);
         requestRender();
     }
 
@@ -795,6 +794,7 @@ function createViewport() {
         restoreView();
 
         return {
+            setCollider,
             setBoxes,
             moveBoxes,
             setSelection,

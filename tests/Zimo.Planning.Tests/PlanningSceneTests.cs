@@ -32,6 +32,28 @@ public class PlanningSceneTests
             CollisionShape = new([CreatePrism(-1.5, 4)])
         };
 
+    // Its bar is 10 m long, in three parts, of which only the middle one may not
+    // touch what it couples.
+    private static readonly VehicleDescription<TugInfo> TowbarTugDescription
+        = TugDescription with
+        {
+            Info = new(
+                MotionModel.DifferentialDrive,
+                0,
+                maxTowbarAngle: Math.PI / 2,
+                towbarLength: 10),
+            Towbar = new(
+                "towbar",
+                new(
+                [
+                    CreateCube(0),
+                    CreatePrism(-9, -1),
+                    CreateCube(-10)
+                ]),
+                default,
+                CollisionGroupPrismIndices: new HashSet<int> { 0, 2 })
+        };
+
     [Fact]
     public void Update_WithoutAnObject_RemovesIt()
     {
@@ -116,7 +138,7 @@ public class PlanningSceneTests
                 new(
                     "tug",
                     TugDescription with { Hitch = null, CollisionShape = Cube },
-                    new(10, 0, 0))
+                    new(9.9, 0, 0))
             ],
             [new("aircraft", AircraftDescription, default)]);
 
@@ -140,6 +162,48 @@ public class PlanningSceneTests
         Assert.Equal(
             ["tug", "aircraft"],
             scene.CheckCollision().CollidingPrismIndicesById.Keys);
+    }
+
+    // The towed gear is at 10 m, and so are the bar's head at a tug at 20 m, its
+    // middle at one at 15 m, and the tug's own hitch at one at 10 m.
+    [Theory]
+    [InlineData(20, 0, "aircraft", new string[0])]
+    [InlineData(20, 0, null, new string[0])]
+    [InlineData(20, 0, "other", new[] { "tug/towbar", "aircraft" })]
+    [InlineData(15, 0, "aircraft", new[] { "tug/towbar", "aircraft" })]
+    [InlineData(15, 0, null, new[] { "tug/towbar", "aircraft" })]
+    [InlineData(10, Math.PI / 2, "aircraft", new[] { "tug", "aircraft" })]
+    public void CheckCollision_TugWithATowbar_MayTouchOnlyTheTowedGearAtItsHead(
+        double tugX,
+        double towbarAngle,
+        string? towedAircraftId,
+        string[] collidingIds)
+    {
+        var scene = new PlanningScene();
+
+        // All are new at first, then one alone moves, so each leads the pair.
+        foreach (var (tugOffset, aircraftOffset) in
+            ((double, double)[])[(0, 0), (0.1, 0), (0.1, 0.1)])
+        {
+            scene.Update(
+                [],
+                [
+                    new(
+                        "tug",
+                        TowbarTugDescription,
+                        new(tugX + tugOffset, 0, 0),
+                        towbarAngle,
+                        towedAircraftId)
+                ],
+                [
+                    new("aircraft", AircraftDescription, new(aircraftOffset, 0, 0)),
+                    new("other", AircraftDescription, new(0, 50, 0))
+                ]);
+
+            Assert.Equal(
+                collidingIds,
+                scene.CheckCollision().CollidingPrismIndicesById.Keys);
+        }
     }
 
     [Fact]

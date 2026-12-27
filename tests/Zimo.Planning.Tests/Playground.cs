@@ -18,14 +18,17 @@ internal static class Playground
     public static VehicleDescription<AircraftInfo> LoadAircraft(string name)
         => Load(name, VehicleDescriptionLoader.LoadAircraftDescription);
 
+    public static string ReadUrdf(string name) => Read(name, "vehicle.urdf");
+
     private static VehicleDescription<TInfo> Load<TInfo>(
         string name,
         Func<string, string, VehicleDescription<TInfo>> load)
-    {
-        var folder = Path.Combine(
-            AppContext.BaseDirectory, "vehicles", $"{name}_description");
-        return load(
-            File.ReadAllText(Path.Combine(folder, "vehicle_info.param.yaml")),
-            File.ReadAllText(Path.Combine(folder, "vehicle.urdf")));
-    }
+        => load(Read(name, "vehicle_info.param.yaml"), ReadUrdf(name));
+
+    private static string Read(string name, string fileName)
+        => File.ReadAllText(Path.Combine(
+            AppContext.BaseDirectory,
+            "vehicles",
+            $"{name}_description",
+            fileName));
 }

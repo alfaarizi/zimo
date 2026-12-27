@@ -3,6 +3,7 @@ using System.Xml;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
 using Zimo.Core.Geometry;
+using Zimo.Planning.CollisionDetection;
 
 namespace Zimo.Planning.Vehicles;
 
@@ -20,7 +21,8 @@ public static class VehicleDescriptionLoader
     /// The YAML text defining the tug's motion model and parameters.
     /// </param>
     /// <param name="urdf">
-    /// The URDF text defining the visual mesh and optional hitch cylinder.
+    /// The URDF text defining the visual mesh, hitch cylinder, and optional
+    /// towbar geometry.
     /// </param>
     public static VehicleDescription<TugInfo> LoadTugDescription(
         string vehicleInfoYaml,
@@ -37,7 +39,8 @@ public static class VehicleDescriptionLoader
                 ParseOptional("towbar_length")),
             urdf) with
         {
-            Hitch = ReadCollisionCylinder(urdf)
+            Hitch = ReadCollisionCylinder(urdf),
+            Towbar = ReadTowbar(urdf)
         };
 
         double? ParseOptional(string name)
@@ -127,6 +130,48 @@ public static class VehicleDescriptionLoader
             new(new(position[0], position[1]), radius),
             centerZ - halfLength,
             centerZ + halfLength);
+    }
+
+    // Read the towbar link's boxes and group those that touch the hitch and the
+    // towed gear.
+    private static CollisionObject? ReadTowbar(string urdf)
+    {
+        using var reader = XmlReader.Create(new StringReader(urdf));
+        reader.ReadToFollowing("robot");
+        var tugName = reader.GetAttribute("name");
+        while (reader.GetAttribute("name") != "towbar")
+            if (!reader.ReadToFollowing("link"))
+                return null;
+
+        using var link = reader.ReadSubtree();
+        List<ConvexPrism3d> prisms = [];
+        HashSet<int> couplingPrismIndices = [];
+        while (link.ReadToFollowing("collision"))
+        {
+            if (link.GetAttribute("name") is "eye" or "shank" or "head")
+                couplingPrismIndices.Add(prisms.Count);
+            link.ReadToFollowing("origin");
+            var center = ReadVector(link, "xyz");
+            link.ReadToFollowing("box");
+            var size = ReadVector(link, "size");
+            var (minX, maxX) = (center[0] - size[0] / 2, center[0] + size[0] / 2);
+            var (minY, maxY) = (center[1] - size[1] / 2, center[1] + size[1] / 2);
+            prisms.Add(new(
+                new(
+                [
+                    new(minX, minY),
+                    new(maxX, minY),
+                    new(maxX, maxY),
+                    new(minX, maxY)
+                ]),
+                center[2] - size[2] / 2,
+                center[2] + size[2] / 2));
+        }
+        return new(
+            $"{tugName}/towbar",
+            new([.. prisms]),
+            default,
+            CollisionGroupPrismIndices: couplingPrismIndices);
     }
 
     // URDF defaults omitted position and rotation vectors to zero.

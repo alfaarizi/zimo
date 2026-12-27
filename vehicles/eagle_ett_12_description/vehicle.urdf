@@ -7,4 +7,67 @@
       </geometry>
     </visual>
   </link>
+  <link name="hitch">
+    <collision>
+      <origin xyz="0 0 0.35"/>
+      <geometry>
+        <cylinder radius="0.2" length="0.8"/>
+      </geometry>
+    </collision>
+  </link>
+  <joint name="hitch_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="hitch"/>
+    <origin xyz="-1.62 0 0"/>
+  </joint>
+  <link name="towbar">
+    <collision name="eye">
+      <origin xyz="0 0 0.33"/>
+      <geometry>
+        <box size="0.16 0.16 0.042"/>
+      </geometry>
+    </collision>
+    <collision name="shank">
+      <origin xyz="-0.105 0 0.33"/>
+      <geometry>
+        <box size="0.05 0.05 0.05"/>
+      </geometry>
+    </collision>
+    <collision name="casters">
+      <origin xyz="-0.215 0 0.185"/>
+      <geometry>
+        <box size="0.09 0.218 0.114"/>
+      </geometry>
+    </collision>
+    <collision name="upper_tube">
+      <origin xyz="-1.365 0 0.296"/>
+      <geometry>
+        <box size="2.47 0.102 0.163"/>
+      </geometry>
+    </collision>
+    <collision name="lower_tube">
+      <origin xyz="-3.327 0 0.248"/>
+      <geometry>
+        <box size="1.454 0.102 0.138"/>
+      </geometry>
+    </collision>
+    <collision name="undercarriage">
+      <origin xyz="-3.35 0 0.177"/>
+      <geometry>
+        <box size="0.254 0.56 0.254"/>
+      </geometry>
+    </collision>
+    <collision name="head">
+      <origin xyz="-4.277 0 0.225"/>
+      <geometry>
+        <box size="0.446 0.226 0.117"/>
+      </geometry>
+    </collision>
+  </link>
+  <joint name="towbar_joint" type="revolute">
+    <parent link="hitch"/>
+    <child link="towbar"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.0472" upper="1.0472" effort="0" velocity="0"/>
+  </joint>
 </robot>

@@ -149,9 +149,9 @@ public class PlanningSceneMonitorTests
     }
 
     [Theory]
-    [InlineData(31, 79, new string[0])]
-    [InlineData(-29, -81, new[] { "tug/towbar" })]
-    [InlineData(29, 81, new[] { "tug/towbar" })]
+    [InlineData(31, 59, new string[0])]
+    [InlineData(-29, -61, new[] { "tug/towbar" })]
+    [InlineData(29, 61, new[] { "tug/towbar" })]
     public void CheckTowbarLimits_TowbarPastItsMaxAngle_FindsIt(
         double towingDegrees,
         double towbarDegrees,
@@ -305,13 +305,31 @@ public class PlanningSceneMonitorTests
                 .Select(box => box with { Id = $"other_{box.Id}" })
         ]);
 
-        // A towbar keeps the hitch away from the towed gears.
+        // The hitch touches the copy, or the towbar's head, its last part.
         var indicesById = tow.Monitor.CheckCollision();
-        Assert.Equal(
-            tow.Vehicle.TugInfo.TowbarLength is null,
-            indicesById.ContainsKey("tug/collider/prisms"));
+        if (tow.Vehicle.TugInfo.TowbarLength is null)
+            Assert.Equal([0], indicesById["tug/collider/prisms"]);
+        else
+            Assert.Equal([6], indicesById["tug/towbar"]);
+        Assert.Equal(3, indicesById.Count);
         Assert.Equal([0, 1], indicesById["aircraft/collider/prisms"]);
         Assert.Equal([0, 1], indicesById["other_aircraft/collider/prisms"]);
+    }
+
+    [Fact]
+    public void Update_TugWithATowbar_DrawsItFromTheHitch()
+    {
+        var tow = new Tow("eagle_ett_12", "pilatus_pc_24", 0, 20 * Degree);
+
+        tow.MoveTug(new(0.2, 0.2));
+
+        var towbar = tow.Scene["tug/towbar"];
+        AssertEqual(
+            tow.Vehicle.TugInfo.GetTowbarPose(tow.TugPose, tow.State.TowbarAngle),
+            towbar.GetModelPose());
+        Assert.Contains(
+            tow.Monitor.Towbars,
+            candidate => candidate.Id == towbar.Style.Model!.OriginalString);
     }
 
     [Fact]
@@ -393,7 +411,8 @@ public class PlanningSceneMonitorTests
                 Scene.SetBox(
                     "tug/towbar",
                     new Obb2d(
-                        _tug.Info.GetTowbarPose(tugPose, towbarAngle),
+                        _tug.Info.GetTowbarPose(tugPose, towbarAngle)
+                            .TransformPose(new(-towbarLength / 2, 0, 0)),
                         towbarLength / 2,
                         0.075),
                     new VisualStyle(0x89939f, FillMode.Solid));

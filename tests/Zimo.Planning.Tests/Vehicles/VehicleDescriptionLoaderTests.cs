@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+using Zimo.Core.Geometry;
 using Zimo.Core.Numerics;
 using Zimo.Planning.Vehicles;
 
@@ -43,14 +45,15 @@ public class VehicleDescriptionLoaderTests
             new TugInfo(MotionModel.DifferentialDrive, 0),
             Playground.LoadTug("mototok_twin_7500_ng").Info);
         Assert.Equal(
-            new TugInfo(MotionModel.Ackermann, 1.664, 1.143, 0.4739, 1.3963, 4.5),
+            new TugInfo(MotionModel.Ackermann, 1.62, 1.143, 0.4739, 1.0472, 4.5),
             Playground.LoadTug("eagle_ett_12").Info);
     }
 
     [Theory]
     [InlineData("lektro_ap8800sda_ez", 0.8, 0.65)]
     [InlineData("mototok_twin_7500_ng", 0.65, 0.4)]
-    public void LoadTugDescription_TowbarlessPackage_HasItsHitch(
+    [InlineData("eagle_ett_12", 0.2, 0.75)]
+    public void LoadTugDescription_Package_HasItsHitch(
         string tugName,
         double radius,
         double maxZ)
@@ -67,8 +70,70 @@ public class VehicleDescriptionLoaderTests
     }
 
     [Fact]
-    public void LoadTugDescription_PackageWithATowbar_HasNoHitch()
-        => Assert.Null(Playground.LoadTug("eagle_ett_12").Hitch);
+    public void LoadTugDescription_PackageWithATowbar_ReachesTheTowedGear()
+    {
+        var description = Playground.LoadTug("eagle_ett_12");
+
+        var towbar = description.Towbar!;
+        var prisms = towbar.Shape.Prisms;
+        // Its eye on the hitch pin, and its head on the towed gear's axle.
+        Assert.Equal([0, 1, 6], towbar.CollisionGroupPrismIndices!.Order());
+        Assert.True(Contains(prisms[0], 0));
+        Assert.True(Contains(prisms[6], -description.Info.TowbarLength!.Value));
+        // Its wheels off the ground, as ISO 9667 asks of a bar while towing.
+        Assert.Equal(0.05, prisms.Min(prism => prism.MinZ), 1e-12);
+        // Without gaps, so that nothing passes through it.
+        Assert.All(
+            Enumerable.Range(0, 46),
+            index => Assert.Contains(
+                prisms, prism => Contains(prism, -index / 10.0)));
+
+        static bool Contains(ConvexPrism3d prism, double x)
+            => prism.Footprint.Vertices.Min(vertex => vertex.X) <= x
+                && prism.Footprint.Vertices.Max(vertex => vertex.X) >= x;
+    }
+
+    [Fact]
+    public void LoadTugDescription_PackageWithATowbar_HasItsJointsLimit()
+    {
+        var maxTowbarAngle
+            = Playground.LoadTug("eagle_ett_12").Info.MaxTowbarAngle!.Value;
+
+        var limit = XDocument.Parse(Playground.ReadUrdf("eagle_ett_12"))
+            .Descendants("limit")
+            .Single();
+        Assert.Equal(-maxTowbarAngle, (double)limit.Attribute("lower")!);
+        Assert.Equal(maxTowbarAngle, (double)limit.Attribute("upper")!);
+    }
+
+    [Theory]
+    [InlineData("lektro_ap8800sda_ez")]
+    [InlineData("mototok_twin_7500_ng")]
+    public void LoadTugDescription_TowbarlessPackage_HasNoTowbar(string tugName)
+        => Assert.Null(Playground.LoadTug(tugName).Towbar);
+
+    [Fact]
+    public void LoadTugDescription_LinkAfterTheTowbar_IsNotPartOfIt()
+    {
+        const string Collision = """
+            <collision>
+              <origin xyz="0 0 0.5"/>
+              <geometry><box size="1 1 1"/></geometry>
+            </collision>
+            """;
+        var urdf = Urdf.Replace(
+            "</robot>",
+            $"""
+            <link name="towbar">{Collision}</link>
+            <link name="beacon">{Collision}</link>
+            </robot>
+            """);
+
+        var description = VehicleDescriptionLoader.LoadTugDescription(
+            "motion_model: DifferentialDrive\nhitch_offset: 0", urdf);
+
+        Assert.Single(description.Towbar!.Shape.Prisms);
+    }
 
     [Theory]
     [InlineData("cessna_172", 1.651, 0.5236)]

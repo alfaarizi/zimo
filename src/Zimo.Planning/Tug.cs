@@ -23,6 +23,12 @@ public sealed record Tug(
     string? TowedAircraftId = null)
 {
     /// <summary>
+    /// Gets the ID of the tug's towbar, or <see langword="null"/> without one.
+    /// </summary>
+    public string? TowbarId
+        => Description.Towbar is null ? null : $"{Id}/towbar";
+
+    /// <summary>
     /// Computes the towing angle relative to the aircraft heading.
     /// </summary>
     /// <param name="aircraft">The aircraft being towed.</param>

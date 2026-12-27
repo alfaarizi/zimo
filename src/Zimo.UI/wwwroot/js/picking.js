@@ -127,7 +127,7 @@ export function createPicker(camera, canvas) {
             }
 
             const { box, model, isCollider } = object.userData;
-            if (model?.visible && isCollider)
+            if (model?.visible && isCollider && object.isLineSegments)
                 return linesDistanceSquared(model, halfWidth, halfHeight);
             if (model?.visible)
                 return raycaster.intersectObject(model).length > 0 ? 0 : Infinity;

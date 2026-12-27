@@ -59,6 +59,7 @@ public sealed class PlanningScene
     /// <remarks>
     /// A coupled tug's hitch may touch the towed gear of its aircraft.
     /// An uncoupled tug's hitch may touch the towed gear of any uncoupled aircraft.
+    /// With a towbar, its head may touch the gear instead, and its eye the hitch.
     /// </remarks>
     public CollisionResult CheckCollision()
     {
@@ -67,13 +68,26 @@ public sealed class PlanningScene
 
         List<CollisionObject> collisionObjects = [.. CollisionObjectsById.Values];
         HashSet<string> towedAircraftIds = new(StringComparer.Ordinal);
-        foreach (var (id, description, pose, _, aircraftId) in TugsById.Values)
+        foreach (var tug in TugsById.Values)
         {
+            var (id, description, pose, towbarAngle, aircraftId) = tug;
+            var filteredGroupId = aircraftId ?? UntowedGroupId;
+            if (description.Towbar is { } towbar && tug.TowbarId is { } towbarId)
+            {
+                collisionObjects.Add(towbar with
+                {
+                    Id = towbarId,
+                    Pose = description.Info.GetTowbarPose(pose, towbarAngle),
+                    CollisionGroupId = towbarId,
+                    FilteredCollisionGroupId = filteredGroupId
+                });
+                filteredGroupId = towbarId;
+            }
             AddVehicle(
                 id,
                 description,
                 pose,
-                filteredCollisionGroupId: aircraftId ?? UntowedGroupId);
+                filteredCollisionGroupId: filteredGroupId);
             if (aircraftId is not null)
                 towedAircraftIds.Add(aircraftId);
         }

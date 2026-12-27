@@ -150,13 +150,11 @@ public readonly record struct TugInfo
     }
 
     /// <summary>
-    /// Returns the towbar midpoint pose, facing the tug hitch. Without a
-    /// towbar, the midpoint coincides with the hitch.
+    /// Returns the towbar pose at the tug hitch, facing away from the towed gear.
     /// </summary>
     public Pose2d GetTowbarPose(Pose2d tugPose, double towbarAngle)
     {
         var (x, y) = GetHitch(tugPose);
-        return new Pose2d(x, y, tugPose.Theta - towbarAngle)
-            .TransformPose(new(-(TowbarLength ?? 0) / 2, 0, 0));
+        return new(x, y, tugPose.Theta - towbarAngle);
     }
 }

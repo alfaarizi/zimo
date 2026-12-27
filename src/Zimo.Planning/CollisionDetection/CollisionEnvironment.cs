@@ -39,6 +39,9 @@ internal sealed class CollisionEnvironment
             objectsById.GetValueOrDefault(contact.Object.Id) != contact.Object
                 || objectsById.GetValueOrDefault(contact.OtherObject.Id)
                     != contact.OtherObject);
+        // Reused until a pair collides, as most pairs are far apart.
+        HashSet<int> prismIndices = [];
+        HashSet<int> otherPrismIndices = [];
         foreach (var changedObject in changedObjects)
         {
             foreach (var checkedObject in checkedObjects)
@@ -62,12 +65,11 @@ internal sealed class CollisionEnvironment
 
         void CheckPair(CollisionObject collisionObject, CollisionObject otherObject)
         {
-            // Check the filtering object first so the other object's prisms
-            // can be skipped.
-            if (otherObject.FilteredCollisionGroupId is not null)
-                (collisionObject, otherObject) = (otherObject, collisionObject);
-            HashSet<int> prismIndices = [];
-            HashSet<int> otherPrismIndices = [];
+            var areGroupsFiltered
+                = collisionObject.CollisionGroupId is { } groupId
+                        && groupId == otherObject.FilteredCollisionGroupId
+                    || otherObject.CollisionGroupId is { } otherGroupId
+                        && otherGroupId == collisionObject.FilteredCollisionGroupId;
             collisionObject.Shape.FindIntersections(
                 collisionObject.Pose,
                 otherObject.Shape,
@@ -75,23 +77,25 @@ internal sealed class CollisionEnvironment
                 prismIndices,
                 otherPrismIndices,
                 collisionObject.CollisionGroupPrismIndices,
-                otherObject.CollisionGroupId
-                    == collisionObject.FilteredCollisionGroupId
-                        ? otherObject.CollisionGroupPrismIndices
-                        : null);
+                areGroupsFiltered
+                    ? otherObject.CollisionGroupPrismIndices
+                    : null);
             if (prismIndices.Count > 0)
+            {
                 _contacts.Add(new(
                     collisionObject,
                     otherObject,
                     prismIndices,
                     otherPrismIndices));
+                (prismIndices, otherPrismIndices) = ([], []);
+            }
         }
 
-        void AddPrismIndices(string id, HashSet<int> prismIndices)
+        void AddPrismIndices(string id, HashSet<int> contactPrismIndices)
         {
             if (!prismIndicesById.TryGetValue(id, out var allPrismIndices))
                 prismIndicesById[id] = allPrismIndices = [];
-            allPrismIndices.UnionWith(prismIndices);
+            allPrismIndices.UnionWith(contactPrismIndices);
         }
     }
 

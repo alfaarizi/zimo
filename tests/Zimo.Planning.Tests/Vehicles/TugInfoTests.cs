@@ -80,7 +80,7 @@ public class TugInfoTests
         Assert.Equal(18, hitch.Y, 1e-12);
         Assert.Equal(6, couplingPoint.X, 1e-12);
         Assert.Equal(18, couplingPoint.Y, 1e-12);
-        Assert.Equal(8, towbarPose.X, 1e-12);
+        Assert.Equal(10, towbarPose.X, 1e-12);
         Assert.Equal(18, towbarPose.Y, 1e-12);
         Assert.Equal(0, towbarPose.Theta, 1e-12);
     }
