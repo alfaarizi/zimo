@@ -202,6 +202,8 @@ function createViewport() {
     let collidingIndicesById = {};
     // The ids of the towbars past their max angles.
     let limitViolationIds = [];
+    const limitViolationMaterial = modelMaterial.clone();
+    limitViolationMaterial.color.setHex(COLLIDING_COLOR);
     const drawOrder = [];
     const selectionOutlines = [];
     const pick = createPicker(camera, canvas);
@@ -235,11 +237,8 @@ function createViewport() {
         function fitShadow() {
             scene.updateMatrixWorld();
             shadowCasterBox.makeEmpty();
-            for (const { visible, isLineSegments, userData }
-                of objectsById.values()) {
-                if (visible
-                    && userData.model?.visible
-                    && !(userData.isCollider && isLineSegments))
+            for (const { visible, userData } of objectsById.values()) {
+                if (visible && userData.model?.visible && !userData.isCollider)
                     shadowCasterBox.expandByObject(userData.model);
             }
             if (shadowCasterBox.isEmpty())
@@ -383,11 +382,6 @@ function createViewport() {
         requestRender();
     }
 
-    // Sets a collider that .NET has, not built from the model at url.
-    function setCollider(url, json) {
-        collidersByUrl.set(url, Promise.resolve(JSON.parse(json)));
-    }
-
     function setBoxes(json, selectedIds, activeId, hiddenIds) {
         // At a box's corner, apart from the labels of concentric objects, or over
         // the top of a model drawn in its place, as Starlight labels aircraft. The
@@ -423,7 +417,10 @@ function createViewport() {
 
                         const { positions, indices }
                             = (await loadModel(url)).extractMesh();
-                        const prisms = await buildCollider(positions, indices);
+                        const cellSize = await dotNetHelper.invokeMethodAsync(
+                            'GetColliderCellSize', url);
+                        const prisms = await buildCollider(
+                            positions, indices, cellSize);
                         storeCollider(url, prisms);
                         return prisms;
                     })
@@ -490,10 +487,7 @@ function createViewport() {
             userData.loading = (async () => {
                 const asset = isCollider ? null : await loadModel(url);
                 const model = isCollider
-                    ? createColliderPart(
-                        await loadCollider(url),
-                        display,
-                        object.isLineSegments ? null : modelMaterial.clone())
+                    ? createColliderPart(await loadCollider(url), display)
                     : asset.create();
                 // Off the main thread where it can, not stalling its first draw.
                 await renderer.compileAsync(model, camera, scene);
@@ -616,11 +610,24 @@ function createViewport() {
     // Red past its max angle, apart from its style, which undo would record.
     function colorObject({ name, material, userData }) {
         const { color, model, isCollider } = userData;
-        material.color.setHex(limitViolationIds.includes(name)
-            ? COLLIDING_COLOR
-            : color);
-        if (model && isCollider)
+        const isPastLimit = limitViolationIds.includes(name);
+        material.color.setHex(isPastLimit ? COLLIDING_COLOR : color);
+        if (!model)
+            return;
+
+        if (isCollider) {
             colorColliderPart(model, material.color, collidingIndicesById[name]);
+        } else if (Boolean(model.userData.isPastLimit) !== isPastLimit) {
+            model.userData.isPastLimit = isPastLimit;
+            model.traverse(node => {
+                if (!node.isMesh)
+                    return;
+                node.userData.material ??= node.material;
+                node.material = isPastLimit
+                    ? limitViolationMaterial
+                    : node.userData.material;
+            });
+        }
     }
 
     function setLimitViolations(ids) {
@@ -744,6 +751,7 @@ function createViewport() {
         planeGeometry.dispose();
         outlineGeometry.dispose();
         outlineMaterial.dispose();
+        limitViolationMaterial.dispose();
         renderer.dispose();
         canvas.remove();
         labelRenderer.domElement.remove();
@@ -794,7 +802,6 @@ function createViewport() {
         restoreView();
 
         return {
-            setCollider,
             setBoxes,
             moveBoxes,
             setSelection,

@@ -352,12 +352,13 @@ public class PlanningSceneMonitorTests
                 .Select(box => box with { Id = $"other_{box.Id}" })
         ]);
 
-        // The hitch touches the copy, or the towbar's head, its last part.
+        // The hitch touches the copy, or the towbar's head.
         var indicesById = tow.Monitor.CheckCollision();
-        if (tow.Vehicle.TugInfo.TowbarLength is null)
-            Assert.Equal([0], indicesById["tug/collider/prisms"]);
-        else
-            Assert.Equal([6], indicesById["tug/towbar"]);
+        Assert.Equal(
+            [0],
+            indicesById[tow.Vehicle.TugInfo.TowbarLength is null
+                ? "tug/collider/prisms"
+                : "tug/towbar/collider/prisms"]);
         Assert.Equal(3, indicesById.Count);
         Assert.Equal([0, 1], indicesById["aircraft/collider/prisms"]);
         Assert.Equal([0, 1], indicesById["other_aircraft/collider/prisms"]);
@@ -374,9 +375,23 @@ public class PlanningSceneMonitorTests
         AssertEqual(
             tow.Vehicle.TugInfo.GetTowbarPose(tow.TugPose, tow.State.TowbarAngle),
             towbar.GetModelPose());
-        Assert.Contains(
-            tow.Monitor.Towbars,
-            candidate => candidate.Id == towbar.Style.Model!.OriginalString);
+        Assert.Equal(0.289, towbar.Box.HalfWidth);
+        Assert.Equal(towbar.Box, tow.Scene["tug/towbar/collider/prisms"].Box);
+    }
+
+    [Fact]
+    public void GetColliderCellSize_Towbar_IsFiner()
+    {
+        var tow = new Tow("eagle_ett_12", "cessna_172");
+        tow.Scene.ApplyRules();
+
+        Assert.Equal(0.01, GetCellSize("tug/towbar"));
+        Assert.Equal(0.05, GetCellSize("tug"));
+        Assert.Equal(0.05, GetCellSize("aircraft"));
+
+        double GetCellSize(string id)
+            => tow.Monitor.GetColliderCellSize(
+                tow.Scene[id].Style.Model!.OriginalString);
     }
 
     [Fact]
@@ -406,6 +421,29 @@ public class PlanningSceneMonitorTests
             tow.Monitor.CheckCollision().Keys);
 
         tow.Scene.Remove("tug/collider/prisms");
+
+        Assert.Equal(
+            ["obstacle", "aircraft/collider/prisms"],
+            tow.Monitor.CheckCollision().Keys);
+    }
+
+    [Fact]
+    public void CheckCollision_TowbarWithoutPrismsPart_DoesNotCollide()
+    {
+        var tow = new Tow("eagle_ett_12", "cessna_172");
+        tow.LoadColliders();
+        // Prisms of no vehicle, at the towed gear.
+        tow.Scene.SetBoxes(
+            tow.Scene["aircraft/collider/prisms"] with { Id = "obstacle" });
+        Assert.Equal(
+            [
+                "obstacle",
+                "tug/towbar/collider/prisms",
+                "aircraft/collider/prisms"
+            ],
+            tow.Monitor.CheckCollision().Keys);
+
+        tow.Scene.Remove("tug/towbar/collider/prisms");
 
         Assert.Equal(
             ["obstacle", "aircraft/collider/prisms"],
@@ -455,14 +493,24 @@ public class PlanningSceneMonitorTests
             if (_tug.Info.TowbarLength is not { } towbarLength)
                 towbarAngle = 0;
             else
+            {
+                var towbarBox = new Obb2d(
+                    _tug.Info.GetTowbarPose(tugPose, towbarAngle)
+                        .TransformPose(new(-towbarLength / 2, 0, 0)),
+                    towbarLength / 2,
+                    0.075);
+                Scene.SetBox("tug/towbar", towbarBox);
                 Scene.SetBox(
-                    "tug/towbar",
-                    new Obb2d(
-                        _tug.Info.GetTowbarPose(tugPose, towbarAngle)
-                            .TransformPose(new(-towbarLength / 2, 0, 0)),
-                        towbarLength / 2,
-                        0.075),
-                    new VisualStyle(0x89939f, FillMode.Solid));
+                    "tug/towbar/collider/prisms",
+                    towbarBox,
+                    Scene.DefaultStyle with
+                    {
+                        Model = new(
+                            _tug.Towbar!.VisualMeshFilename, UriKind.Relative),
+                        ModelBoundsCenter = new(-towbarLength / 2, 0),
+                        Display = ModelDisplayMode.Prisms
+                    });
+            }
             var tugBox = Place(_tug, "tug", tugPose, TugBoundsCenter);
             var aircraftBox = Place(
                 _aircraft,
@@ -598,24 +646,34 @@ public class PlanningSceneMonitorTests
                 .. Scene.Boxes
             ]);
 
-        // Colliders, in their models' frames, of a cube at the tug's hitch, and of
-        // the towed gear, with a cube of the fuselage far over the tug's.
+        // Colliders, in their models' frames, of a cube at the tug's hitch, at its
+        // towbar's head, and of the towed gear, with a cube of the fuselage far
+        // over the tug's.
         public void LoadColliders()
         {
-            SetCollider(_tug, _tug.Info.GetHitch(default), 0);
             SetCollider(
-                _aircraft, _aircraft.Info.GetCouplingPoint(default), 0, 5);
+                _tug.VisualMeshFilename,
+                _tug.VisualMeshOrigin.InverseTransformPoint(
+                    _tug.Info.GetHitch(default)),
+                0);
+            if (_tug.Towbar is { } towbar)
+                SetCollider(
+                    towbar.VisualMeshFilename,
+                    new(-_tug.Info.TowbarLength!.Value, 0),
+                    0);
+            SetCollider(
+                _aircraft.VisualMeshFilename,
+                _aircraft.VisualMeshOrigin.InverseTransformPoint(
+                    _aircraft.Info.GetCouplingPoint(default)),
+                0,
+                5);
 
-            void SetCollider<TInfo>(
-                VehicleDescription<TInfo> description,
-                Point2d center,
-                params double[] minHeights)
+            void SetCollider(string url, Point2d center, params double[] minHeights)
             {
                 const double HalfSize = 0.1;
-                var (x, y) = description.VisualMeshOrigin
-                    .InverseTransformPoint(center);
+                var (x, y) = center;
                 Monitor.SetCollider(
-                    description.VisualMeshFilename,
+                    url,
                     new(
                     [
                         .. minHeights.Select(minZ => new ConvexPrism3d(

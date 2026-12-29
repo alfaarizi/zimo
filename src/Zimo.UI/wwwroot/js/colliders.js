@@ -45,10 +45,11 @@ const jobsById = new Map();
 const geometriesByShapes = new WeakMap();
 
 /**
- * Builds a mesh's collider off the UI thread, its convex prisms, serialized by
- * .NET's ConvexPrismSerializer. Takes the arrays' buffers.
+ * Builds a mesh's collider off the UI thread from cells of cellSize meters, its
+ * convex prisms, serialized by .NET's ConvexPrismSerializer. Takes the arrays'
+ * buffers.
  */
-export function buildCollider(positions, indices) {
+export function buildCollider(positions, indices, cellSize) {
     function startWorker() {
         const newWorker = new Worker(WORKER_URL, { type: 'module' });
         newWorker.addEventListener('message', ({ data: { id, prisms, error } }) => {
@@ -76,7 +77,7 @@ export function buildCollider(positions, indices) {
     return new Promise((resolve, reject) => {
         jobsById.set(id, { resolve, reject });
         worker.postMessage(
-            { id, dotnetUrl: DOTNET_URL, positions, indices },
+            { id, dotnetUrl: DOTNET_URL, positions, indices, cellSize },
             [positions.buffer, indices.buffer]);
     });
 }
@@ -136,14 +137,13 @@ function pushPrism(
 
 /**
  * Draws a part of a collider, its shapes parsed from .NET's ColliderShapes
- * JSON, in materials of its own. The Prisms display draws the prisms, solid if
- * given a material for them, and the BoundingCircles display its bounding
- * cylinders as circles at their tops. Lines keep their exact colors, not tone
- * mapped, the same as box lines.
+ * JSON, in materials of its own. The Prisms display draws the prisms, and the
+ * BoundingCircles display its bounding cylinders as circles at their tops.
+ * Lines keep their exact colors, not tone mapped, the same as box lines.
  */
-export function createColliderPart(shapes, display, solidMaterial = null) {
-    // All its prisms' edges or faces, or its bounding cylinders' circles at
-    // their tops, built once.
+export function createColliderPart(shapes, display) {
+    // All its prisms' edges, or its bounding cylinders' circles at their tops,
+    // built once.
     function getGeometry() {
         let geometriesByDisplay = geometriesByShapes.get(shapes);
         if (!geometriesByDisplay)
@@ -153,27 +153,23 @@ export function createColliderPart(shapes, display, solidMaterial = null) {
             return geometry;
 
         const segments = [];
-        const facePositions = solidMaterial ? [] : null;
         if (display === 'Prisms') {
             for (const prism of shapes.prisms)
-                pushPrism(segments, facePositions, prism);
+                pushPrism(segments, null, prism);
         } else {
             for (const { footprint, maxZ } of shapes.boundingCylinders)
                 pushCircle(segments, footprint, maxZ);
         }
-        geometry = createGeometry(facePositions ?? segments);
-        if (facePositions)
-            geometry.computeVertexNormals();
+        geometry = createGeometry(segments);
         geometriesByDisplay.set(display, geometry);
         return geometry;
     }
 
     const part = new THREE.Group();
-    const main = solidMaterial
-        ?? new THREE.LineBasicMaterial(EDGE_MATERIAL_OPTIONS[display]);
+    const edge = new THREE.LineBasicMaterial(EDGE_MATERIAL_OPTIONS[display]);
     part.userData.prisms = shapes.prisms;
-    part.userData.materials = display !== 'Prisms' ? { main } : {
-        main,
+    part.userData.materials = display !== 'Prisms' ? { edge } : {
+        edge,
         colliding: new THREE.LineBasicMaterial({
             color: COLLIDING_COLOR,
             toneMapped: false
@@ -187,25 +183,21 @@ export function createColliderPart(shapes, display, solidMaterial = null) {
             toneMapped: false
         })
     };
-    part.add(solidMaterial
-        ? Object.assign(
-            new THREE.Mesh(getGeometry(), main),
-            { castShadow: true, receiveShadow: true })
-        : new THREE.LineSegments(getGeometry(), main));
+    part.add(new THREE.LineSegments(getGeometry(), edge));
     return part;
 }
 
 /** Colors a collider part as its box, but colliding prisms red and filled. */
 export function colorColliderPart(part, color, collidingIndices = []) {
-    const { main, colliding, fill } = part.userData.materials;
-    main.color.copy(color);
+    const { edge, colliding, fill } = part.userData.materials;
+    edge.color.copy(color);
     // Rebuilt only when they change, from the colliding prisms alone.
     const collidingKey = collidingIndices.join();
     if (!colliding || part.userData.collidingKey === collidingKey)
         return;
 
     part.userData.collidingKey = collidingKey;
-    const [mainObject, overlay] = part.children;
+    const [lines, overlay] = part.children;
     if (overlay) {
         overlay.removeFromParent();
         disposeOverlay(overlay);
@@ -220,7 +212,7 @@ export function colorColliderPart(part, color, collidingIndices = []) {
     const edges = new THREE.LineSegments(createGeometry(edgePositions), colliding);
     const faces = new THREE.Mesh(createGeometry(facePositions), fill);
     // Over the prisms' own edges, as their material comes later.
-    edges.renderOrder = faces.renderOrder = mainObject.renderOrder;
+    edges.renderOrder = faces.renderOrder = lines.renderOrder;
     part.add(new THREE.Group().add(edges, faces));
 }
 

@@ -35,16 +35,16 @@ public readonly record struct TugInfo
     public double MaxSteerAngle { get; }
 
     /// <summary>
-    /// Gets the maximum angle between the tug and towbar, in radians,
-    /// or <see langword="null"/> for towbarless towing.
-    /// </summary>
-    public double? MaxTowbarAngle { get; }
-
-    /// <summary>
     /// Gets the towbar length from the tug hitch to the towed gear axle, in
     /// meters, or <see langword="null"/> for towbarless towing.
     /// </summary>
     public double? TowbarLength { get; }
+
+    /// <summary>
+    /// Gets the maximum angle between the tug and towbar, in radians,
+    /// or <see langword="null"/> for towbarless towing.
+    /// </summary>
+    public double? MaxTowbarAngle { get; }
 
     /// <summary>
     /// Gets the maximum curvature in inverse meters. Differential drive permits
@@ -58,22 +58,22 @@ public readonly record struct TugInfo
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="motionModel"/> is undefined,
     /// <paramref name="hitchOffset"/> is not finite,
-    /// <paramref name="maxTowbarAngle"/> is specified and outside (0, pi], or
-    /// <paramref name="towbarLength"/> is specified and not finite and positive.
+    /// <paramref name="towbarLength"/> is specified and not finite and positive,
+    /// or <paramref name="maxTowbarAngle"/> is specified and outside (0, pi].
     /// For Ackermann steering, <paramref name="wheelbase"/> must be finite and
     /// positive, and <paramref name="maxSteerAngle"/> must be in (0, pi / 2).
     /// </exception>
     /// <exception cref="ArgumentException">
-    /// Only one of <paramref name="maxTowbarAngle"/> and
-    /// <paramref name="towbarLength"/> is specified.
+    /// Only one of <paramref name="towbarLength"/> and
+    /// <paramref name="maxTowbarAngle"/> is specified.
     /// </exception>
     public TugInfo(
         MotionModel motionModel,
         double hitchOffset,
         double wheelbase = 0,
         double maxSteerAngle = 0,
-        double? maxTowbarAngle = null,
-        double? towbarLength = null)
+        double? towbarLength = null,
+        double? maxTowbarAngle = null)
     {
         if (!Enum.IsDefined(motionModel))
             throw new ArgumentOutOfRangeException(nameof(motionModel));
@@ -86,10 +86,10 @@ public readonly record struct TugInfo
             if (maxSteerAngle is not (> 0 and < Math.PI / 2))
                 throw new ArgumentOutOfRangeException(nameof(maxSteerAngle));
         }
-        if (maxTowbarAngle is not (null or (> 0 and <= Math.PI)))
-            throw new ArgumentOutOfRangeException(nameof(maxTowbarAngle));
         if (towbarLength is not (null or (> 0 and < double.PositiveInfinity)))
             throw new ArgumentOutOfRangeException(nameof(towbarLength));
+        if (maxTowbarAngle is not (null or (> 0 and <= Math.PI)))
+            throw new ArgumentOutOfRangeException(nameof(maxTowbarAngle));
         if ((towbarLength is null) != (maxTowbarAngle is null))
             throw new ArgumentException(
                 "A towbar needs both a length and a max angle.",
@@ -98,8 +98,8 @@ public readonly record struct TugInfo
         HitchOffset = hitchOffset;
         Wheelbase = wheelbase;
         MaxSteerAngle = maxSteerAngle;
-        MaxTowbarAngle = maxTowbarAngle;
         TowbarLength = towbarLength;
+        MaxTowbarAngle = maxTowbarAngle;
         MaxCurvature = motionModel == MotionModel.Ackermann
             ? ComputeCurvature(maxSteerAngle)
             : double.PositiveInfinity;

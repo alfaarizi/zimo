@@ -45,7 +45,7 @@ public class VehicleDescriptionLoaderTests
             new TugInfo(MotionModel.DifferentialDrive, 0),
             Playground.LoadTug("mototok_twin_7500_ng").Info);
         Assert.Equal(
-            new TugInfo(MotionModel.Ackermann, 1.62, 1.143, 0.4739, 1.0472, 4.5),
+            new TugInfo(MotionModel.Ackermann, 1.62, 1.143, 0.4739, 4.5, 1.0472),
             Playground.LoadTug("eagle_ett_12").Info);
     }
 
@@ -75,22 +75,20 @@ public class VehicleDescriptionLoaderTests
         var description = Playground.LoadTug("eagle_ett_12");
 
         var towbar = description.Towbar!;
-        var prisms = towbar.Shape.Prisms;
-        // Its eye on the hitch pin, and its head on the towed gear's axle.
-        Assert.Equal([0, 1, 6], towbar.CollisionGroupPrismIndices!.Order());
-        Assert.True(Contains(prisms[0], 0));
-        Assert.True(Contains(prisms[6], -description.Info.TowbarLength!.Value));
-        // Its wheels off the ground, as ISO 9667 asks of a bar while towing.
-        Assert.Equal(0.05, prisms.Min(prism => prism.MinZ), 1e-12);
-        // Without gaps, so that nothing passes through it.
+        Assert.Equal(
+            "vehicles/eagle_ett_12_description/Tronair_01-1329-0000_Falcon_7X.glb",
+            towbar.VisualMeshFilename);
+        Assert.Equal(new(default, 0.15), towbar.Eye.Footprint);
+        Assert.Equal(
+            new(new(-description.Info.TowbarLength!.Value, 0), 0.5),
+            towbar.Head.Footprint);
         Assert.All(
-            Enumerable.Range(0, 46),
-            index => Assert.Contains(
-                prisms, prism => Contains(prism, -index / 10.0)));
-
-        static bool Contains(ConvexPrism3d prism, double x)
-            => prism.Footprint.Vertices.Min(vertex => vertex.X) <= x
-                && prism.Footprint.Vertices.Max(vertex => vertex.X) >= x;
+            [towbar.Eye, towbar.Head],
+            cylinder =>
+            {
+                Assert.Equal(-0.05, cylinder.MinZ, 1e-12);
+                Assert.Equal(0.75, cylinder.MaxZ, 1e-12);
+            });
     }
 
     [Fact]
@@ -113,26 +111,24 @@ public class VehicleDescriptionLoaderTests
         => Assert.Null(Playground.LoadTug(tugName).Towbar);
 
     [Fact]
-    public void LoadTugDescription_LinkAfterTheTowbar_IsNotPartOfIt()
+    public void LoadTugDescription_TowbarWithoutItsHead_Throws()
     {
-        const string Collision = """
-            <collision>
-              <origin xyz="0 0 0.5"/>
-              <geometry><box size="1 1 1"/></geometry>
-            </collision>
-            """;
         var urdf = Urdf.Replace(
             "</robot>",
-            $"""
-            <link name="towbar">{Collision}</link>
-            <link name="beacon">{Collision}</link>
+            """
+            <link name="towbar">
+              <visual><geometry><mesh filename="bar.glb"/></geometry></visual>
+              <collision name="eye">
+                <origin xyz="0 0 0.5"/>
+                <geometry><cylinder radius="0.1" length="1"/></geometry>
+              </collision>
+            </link>
             </robot>
             """);
 
-        var description = VehicleDescriptionLoader.LoadTugDescription(
-            "motion_model: DifferentialDrive\nhitch_offset: 0", urdf);
-
-        Assert.Single(description.Towbar!.Shape.Prisms);
+        Assert.Throws<FormatException>(
+            () => VehicleDescriptionLoader.LoadTugDescription(
+                "motion_model: DifferentialDrive\nhitch_offset: 0", urdf));
     }
 
     [Theory]

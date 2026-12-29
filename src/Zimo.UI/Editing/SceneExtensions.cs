@@ -21,25 +21,24 @@ internal static class SceneExtensions
     ];
 
     /// <summary>
-    /// Determines whether any object of <paramref name="ids"/> can take a
-    /// collider.
+    /// Determines whether any object of <paramref name="ids"/> or its
+    /// descendants can take a collider.
     /// </summary>
-    public static bool CanAddCollider(this Scene scene, IEnumerable<string> ids)
-        => ids.Any(id => CanAddCollider(scene, scene[id]));
+    public static bool CanAddCollider(this Scene scene, IReadOnlySet<string> ids)
+        => FindMeshesWithoutColliders(scene, ids).Any();
 
     /// <summary>
-    /// Adds a collider to each object of <paramref name="ids"/> drawn as a mesh
-    /// and without one.
+    /// Adds a collider to each object of <paramref name="ids"/> and its
+    /// descendants drawn as a mesh and without one.
     /// </summary>
     /// <remarks>
     /// Each part of a collider is a child of its object, so the collider moves,
     /// hides, copies and deletes with it.
     /// </remarks>
-    public static void AddColliders(this Scene scene, IEnumerable<string> ids)
+    public static void AddColliders(this Scene scene, IReadOnlySet<string> ids)
         => scene.SetBoxes(
         [
-            .. ids.Select(id => scene[id])
-                .Where(box => CanAddCollider(scene, box))
+            .. FindMeshesWithoutColliders(scene, ids)
                 .SelectMany(box => ColliderParts.Select(part => box with
                 {
                     Id = $"{box.Id}/{part.Path}",
@@ -138,9 +137,13 @@ internal static class SceneExtensions
         => scene.ReplaceBoxes([.. scene.Boxes.Where(
             box => !ScenePath.GetAncestorsAndSelf(box.Id).Any(ids.Contains))]);
 
-    private static bool CanAddCollider(Scene scene, BoxPrimitive box)
-        => box.Style is { Model: not null, Display: ModelDisplayMode.Mesh }
-            && !scene.Contains($"{box.Id}/{PrismsPath}");
+    private static IEnumerable<BoxPrimitive> FindMeshesWithoutColliders(
+        Scene scene,
+        IReadOnlySet<string> ids)
+        => scene.Boxes.Where(
+            box => box.Style is { Model: not null, Display: ModelDisplayMode.Mesh }
+                && ScenePath.GetAncestorsAndSelf(box.Id).Any(ids.Contains)
+                && !scene.Contains($"{box.Id}/{PrismsPath}"));
 
     // The ids at or above an object's.
     private static HashSet<string> GetUsedIds(Scene scene)

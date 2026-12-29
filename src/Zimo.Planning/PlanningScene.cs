@@ -74,13 +74,14 @@ public sealed class PlanningScene
             var filteredGroupId = aircraftId ?? UntowedGroupId;
             if (description.Towbar is { } towbar && tug.TowbarId is { } towbarId)
             {
-                collisionObjects.Add(towbar with
-                {
-                    Id = towbarId,
-                    Pose = description.Info.GetTowbarPose(pose, towbarAngle),
-                    CollisionGroupId = towbarId,
-                    FilteredCollisionGroupId = filteredGroupId
-                });
+                if (towbar.CollisionShape is { } towbarShape)
+                    collisionObjects.Add(new(
+                        towbarId,
+                        towbarShape,
+                        description.Info.GetTowbarPose(pose, towbarAngle),
+                        towbarId,
+                        towbar.CouplingPrismIndices,
+                        filteredGroupId));
                 filteredGroupId = towbarId;
             }
             AddVehicle(

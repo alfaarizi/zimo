@@ -11,11 +11,6 @@ namespace Zimo.UI.Collisions;
 [SupportedOSPlatform("browser")]
 public static partial class ColliderWorker
 {
-    // Both values are in meters. The tolerance plus two cell widths
-    // approximates half the CollisionBench buffer.
-    private const double CellSize = 0.05;
-    private const double Tolerance = 0.05;
-
     /// <summary>
     /// Decomposes a mesh into convex prisms off the UI thread.
     /// </summary>
@@ -23,14 +18,20 @@ public static partial class ColliderWorker
     /// Interleaved X, Y, and Z coordinates in the model frame.
     /// </param>
     /// <param name="indices">Three vertex indices per triangle.</param>
+    /// <param name="cellSize">
+    /// The voxel width and the merging tolerance, in meters.
+    /// </param>
     /// <returns>
     /// Prisms encoded by <see cref="ConvexPrismSerializer"/>.
     /// </returns>
     [JSExport]
-    public static double[] DecomposeMesh(double[] positions, int[] indices)
+    public static double[] DecomposeMesh(
+        double[] positions,
+        int[] indices,
+        double cellSize)
         => ConvexPrismSerializer.Serialize(
             ConvexPrismDecomposer.Decompose(
                 new(positions, indices),
-                CellSize,
-                Tolerance));
+                cellSize,
+                cellSize));
 }

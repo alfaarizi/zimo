@@ -174,6 +174,15 @@ public sealed class CompoundShape
     }
 
     /// <summary>
+    /// Finds the indices of prisms fully contained in any of the cylinders.
+    /// </summary>
+    public IReadOnlySet<int> FindPrismsInside(params Cylinder3d[] cylinders)
+        => Enumerable.Range(0, Prisms.Length)
+            .Where(prismIndex => cylinders.Any(
+                cylinder => cylinder.Contains(Prisms[prismIndex])))
+            .ToHashSet();
+
+    /// <summary>
     /// Collects the indices of intersecting prisms in both shapes.
     /// </summary>
     /// <param name="pose">The pose of this shape.</param>

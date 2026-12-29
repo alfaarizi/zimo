@@ -60,3 +60,4 @@ nunit-*.xml
 
 # Vehicle models
 *.glb
+!vehicles/eagle_ett_12_description/Tronair_*.glb

@@ -1,3 +1,4 @@
+using Zimo.UI.Editing;
 using Zimo.Visualization;
 using Zimo.Visualization.Primitives;
 
@@ -37,5 +38,30 @@ public class SceneTests
 
         Assert.Same(boxes[0], scene.Boxes[0]);
         Assert.NotSame(boxes[1], scene.Boxes[1]);
+    }
+
+    [Fact]
+    public void AddColliders_ObjectWithModelsUnderIt_AddsThemToEach()
+    {
+        var scene = new Scene();
+        var box = new Obb2d(default, 1, 1);
+        var style = Scene.DefaultStyle with
+        {
+            Model = new("model.glb", UriKind.Relative)
+        };
+        scene.SetBox("tug", box, style);
+        scene.SetBox("tug/towbar", box, style);
+        scene.SetBox("tug2", box, style);
+        HashSet<string> ids = ["tug"];
+        Assert.True(scene.CanAddCollider(ids));
+
+        scene.AddColliders(ids);
+
+        Assert.False(scene.CanAddCollider(ids));
+        Assert.Equal(
+            ["tug/collider/prisms", "tug/towbar/collider/prisms"],
+            scene.Boxes
+                .Select(added => added.Id)
+                .Where(id => id.EndsWith("prisms")));
     }
 }

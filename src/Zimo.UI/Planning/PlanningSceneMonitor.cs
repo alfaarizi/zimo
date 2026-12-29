@@ -43,16 +43,26 @@ internal sealed class PlanningSceneMonitor
     private readonly Dictionary<string, CompoundShape> _collidersByUrl
         = new(StringComparer.Ordinal);
 
-    /// <summary>
-    /// Gets the tugs' towbars, each with the URL that its boxes draw as its ID.
-    /// </summary>
-    public IEnumerable<CollisionObject> Towbars
-        => _tugDescriptionsByUrl.Values
-            .Select(description => description.Towbar)
-            .OfType<CollisionObject>();
-
     /// <summary>Incremented when a model's collider is set.</summary>
     public long Version { get; private set; }
+
+    /// <summary>
+    /// Gets the cell size, in meters, for the collider of the model at
+    /// <paramref name="url"/>.
+    /// </summary>
+    public double GetColliderCellSize(string url)
+    {
+        // Also the tolerance. Three cells approximate half the CollisionBench
+        // buffer.
+        const double CellSize = 0.05;
+        // Finer, as a towbar turns close to the tug and the aircraft.
+        const double TowbarCellSize = 0.01;
+
+        return _tugDescriptionsByUrl.Values.Any(
+            description => description.Towbar?.VisualMeshFilename == url)
+                ? TowbarCellSize
+                : CellSize;
+    }
 
     /// <summary>
     /// Sets the collider of the model at <paramref name="url"/>, in the model's
@@ -70,6 +80,13 @@ internal sealed class PlanningSceneMonitor
             url, out var aircraftDescription))
             _aircraftDescriptionsByUrl[url]
                 = aircraftDescription with { CollisionShape = collider };
+        foreach (var (tugUrl, description) in _tugDescriptionsByUrl.ToArray())
+            if (description.Towbar is { } towbar
+                && towbar.VisualMeshFilename == url)
+                _tugDescriptionsByUrl[tugUrl] = description with
+                {
+                    Towbar = towbar with { CollisionShape = collider }
+                };
         _collidersByUrl[url] = collider;
         Version++;
         return collider;
@@ -104,10 +121,30 @@ internal sealed class PlanningSceneMonitor
             var colliderId = GetColliderId(box.Id);
             var modelPose = box.GetModelPose();
             if (_tugDescriptionsByUrl.TryGetValue(url, out var tugDescription))
-                tugs.Add(new(
+            {
+                var tug = new Tug(
                     box.Id,
                     WithColliderAt(colliderId, tugDescription),
-                    tugDescription.GetVehiclePose(modelPose)));
+                    tugDescription.GetVehiclePose(modelPose));
+                if (tug is
+                    {
+                        TowbarId: { } towbarId,
+                        Description: { Towbar: { } towbar } description
+                    })
+                {
+                    var towbarColliderId = GetColliderId(towbarId);
+                    vehicleColliderIds.Add(towbarColliderId);
+                    if (!HasCollider(towbarColliderId))
+                        tug = tug with
+                        {
+                            Description = description with
+                            {
+                                Towbar = towbar with { CollisionShape = null }
+                            }
+                        };
+                }
+                tugs.Add(tug);
+            }
             else if (_aircraftDescriptionsByUrl.TryGetValue(
                 url, out var aircraftDescription))
             {
@@ -136,7 +173,7 @@ internal sealed class PlanningSceneMonitor
                     tug, connectedTug.Pose, connectedTug.TowbarAngle)
                     is { } towbar
                 && !IsDrawn(towbar))
-                boxes.Add(towbar);
+                boxes.AddRange(PlaceWithParts(towbar, scene.Boxes));
         }
         scene.SetBoxes(CollectionsMarshal.AsSpan(boxes));
 
@@ -161,10 +198,13 @@ internal sealed class PlanningSceneMonitor
         VehicleDescription<TInfo> WithColliderAt<TInfo>(
             string colliderId,
             VehicleDescription<TInfo> description)
+            => HasCollider(colliderId)
+                ? description
+                : description with { CollisionShape = null };
+
+        bool HasCollider(string colliderId)
             => scene.TryGetBox(colliderId, out var collider)
-                && IsCollider(collider)
-                    ? description
-                    : description with { CollisionShape = null };
+                && IsCollider(collider);
 
         // Each to a towed gear that its hitch, or its towbar's far end, is near,
         // the nearest pairs first, as each gear takes one tug. That end lies
@@ -258,10 +298,10 @@ internal sealed class PlanningSceneMonitor
     /// </summary>
     public IReadOnlyDictionary<string, int[]> CheckCollision()
         => _planningScene.CheckCollision().CollidingPrismIndicesById.ToDictionary(
-            collision => _planningScene.TugsById.ContainsKey(collision.Key)
-                || _planningScene.AircraftById.ContainsKey(collision.Key)
-                    ? GetColliderId(collision.Key)
-                    : collision.Key,
+            collision => _planningScene.CollisionObjectsById.ContainsKey(
+                collision.Key)
+                    ? collision.Key
+                    : GetColliderId(collision.Key),
             collision => collision.Value);
 
     /// <summary>Finds the ids of the towbars past their max angles.</summary>
@@ -468,9 +508,8 @@ internal sealed class PlanningSceneMonitor
         Pose2d tugPose,
         double towbarAngle)
     {
-        // The tube's width, in meters, and its gray.
-        const double TowbarWidth = 0.102;
-        const uint TowbarColor = 0x89939f;
+        // Across the wheels, in meters.
+        const double TowbarWidth = 0.578;
 
         var (info, towbar) = (tug.Description.Info, tug.Description.Towbar);
         if (towbar is null
@@ -485,12 +524,24 @@ internal sealed class PlanningSceneMonitor
                     .TransformPose(new(-towbarLength / 2, 0, 0)),
                 towbarLength / 2,
                 TowbarWidth / 2),
-            new(
-                TowbarColor,
-                FillMode.Solid,
-                Model: new(towbar.Id, UriKind.Relative),
-                ModelBoundsCenter: new(-towbarLength / 2, 0),
-                Display: ModelDisplayMode.Prisms));
+            Scene.DefaultStyle with
+            {
+                Model = new(towbar.VisualMeshFilename, UriKind.Relative),
+                ModelBoundsCenter = new(-towbarLength / 2, 0)
+            });
+    }
+
+    // An object, with its collider, found among boxes, moved to where it is.
+    private static List<BoxPrimitive> PlaceWithParts(
+        BoxPrimitive placedBox,
+        IReadOnlyList<BoxPrimitive> boxes)
+    {
+        var partIdPrefix = $"{placedBox.Id}/";
+        List<BoxPrimitive> placedBoxes = [placedBox];
+        foreach (var box in boxes)
+            if (box.Id.StartsWith(partIdPrefix, StringComparison.Ordinal))
+                placedBoxes.Add(box with { Box = placedBox.Box });
+        return placedBoxes;
     }
 
     // The object at id, with its parts, moved rigidly as a pose moves from
@@ -538,7 +589,7 @@ internal sealed class PlanningSceneMonitor
                 box.Box.HalfWidth)
         });
         if (CreateTowbar(tug, movedPose, towbarAngle) is { } towbar)
-            movedBoxes.Add(towbar);
+            movedBoxes.AddRange(PlaceWithParts(towbar, movedBoxes));
         return movedBoxes;
     }
 

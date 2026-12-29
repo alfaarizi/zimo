@@ -16,7 +16,7 @@ public class PlanningSceneTests
             new(10, 1),
             "aircraft.glb",
             new(0, 0, Math.PI),
-            new(new(new(10, 0), 1), 0, 1))
+            TowedGear: new(new(new(10, 0), 1), 0, 1))
         {
             CollisionShape = new([CreateCube(0), CreateCube(-10)])
         };
@@ -40,18 +40,20 @@ public class PlanningSceneTests
             Info = new(
                 MotionModel.DifferentialDrive,
                 0,
-                maxTowbarAngle: Math.PI / 2,
-                towbarLength: 10),
+                towbarLength: 10,
+                maxTowbarAngle: Math.PI / 2),
             Towbar = new(
-                "towbar",
-                new(
+                "towbar.glb",
+                new(new(default, 1), 0, 1),
+                new(new(new(-10, 0), 1), 0, 1))
+            {
+                CollisionShape = new(
                 [
                     CreateCube(0),
                     CreatePrism(-9, -1),
                     CreateCube(-10)
-                ]),
-                default,
-                CollisionGroupPrismIndices: new HashSet<int> { 0, 2 })
+                ])
+            }
         };
 
     [Fact]
@@ -125,6 +127,29 @@ public class PlanningSceneTests
             ["obstacle", "tug", "otherTug", "aircraft", "other"],
             indicesById.Keys);
         Assert.Equal([1], indicesById["other"]);
+    }
+
+    // Part of its only prism lies in the towed gear's cylinder, and only the
+    // hitch touches it.
+    [Fact]
+    public void CheckCollision_AircraftPrismPastTheTowedGear_CollidesWithTheHitch()
+    {
+        var scene = new PlanningScene();
+
+        scene.Update(
+            [],
+            [new("tug", TugDescription, new(10, 0, 0), 0, "aircraft")],
+            [
+                new(
+                    "aircraft",
+                    AircraftDescription with
+                    {
+                        CollisionShape = new([CreatePrism(-10.5, -5)])
+                    },
+                    default)
+            ]);
+
+        Assert.True(scene.CheckCollision().IsCollision);
     }
 
     [Fact]
@@ -204,6 +229,32 @@ public class PlanningSceneTests
                 collidingIds,
                 scene.CheckCollision().CollidingPrismIndicesById.Keys);
         }
+    }
+
+    [Fact]
+    public void CheckCollision_TowbarWithoutAShape_DoesNotCollide()
+    {
+        var scene = new PlanningScene();
+        var tug = new Tug("tug", TowbarTugDescription, new(15, 0, 0));
+        var towbar = TowbarTugDescription.Towbar!;
+        Aircraft[] aircraft = [new("aircraft", AircraftDescription, default)];
+        scene.Update([], [tug], aircraft);
+        Assert.True(scene.CheckCollision().IsCollision);
+
+        scene.Update(
+            [],
+            [
+                tug with
+                {
+                    Description = TowbarTugDescription with
+                    {
+                        Towbar = towbar with { CollisionShape = null }
+                    }
+                }
+            ],
+            aircraft);
+
+        Assert.False(scene.CheckCollision().IsCollision);
     }
 
     [Fact]

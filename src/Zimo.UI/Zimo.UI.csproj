@@ -56,4 +56,28 @@
     <ProjectReference Include="..\Zimo.Visualization\Zimo.Visualization.csproj" />
   </ItemGroup>
 
+  <!-- The towbar's model, in its package, as the SDK serves only wwwroot. -->
+  <ItemGroup>
+    <TowbarModel
+      Include="..\..\vehicles\eagle_ett_12_description\Tronair_*.glb"
+      RelativePath="vehicles/eagle_ett_12_description/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="ServeTowbarModel" AfterTargets="ResolveProjectStaticWebAssets">
+    <DefineStaticWebAssets
+      CandidateAssets="@(TowbarModel)"
+      SourceType="Computed"
+      SourceId="$(PackageId)"
+      ContentRoot="$(MSBuildProjectDirectory)\..\..\"
+      BasePath="$(StaticWebAssetBasePath)">
+      <Output TaskParameter="Assets" ItemName="StaticWebAsset" />
+      <Output TaskParameter="Assets" ItemName="_TowbarAsset" />
+    </DefineStaticWebAssets>
+    <DefineStaticWebAssetEndpoints
+      CandidateAssets="@(_TowbarAsset)"
+      ContentTypeMappings="@(StaticWebAssetContentTypeMapping)">
+      <Output TaskParameter="Endpoints" ItemName="StaticWebAssetEndpoint" />
+    </DefineStaticWebAssetEndpoints>
+  </Target>
+
 </Project>

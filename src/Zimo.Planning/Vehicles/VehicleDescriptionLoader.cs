@@ -3,7 +3,6 @@ using System.Xml;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
 using Zimo.Core.Geometry;
-using Zimo.Planning.CollisionDetection;
 
 namespace Zimo.Planning.Vehicles;
 
@@ -22,8 +21,11 @@ public static class VehicleDescriptionLoader
     /// </param>
     /// <param name="urdf">
     /// The URDF text defining the visual mesh, hitch cylinder, and optional
-    /// towbar geometry.
+    /// towbar.
     /// </param>
+    /// <exception cref="FormatException">
+    /// The URDF's towbar lacks a visual mesh, or an eye or head cylinder.
+    /// </exception>
     public static VehicleDescription<TugInfo> LoadTugDescription(
         string vehicleInfoYaml,
         string urdf)
@@ -35,18 +37,35 @@ public static class VehicleDescriptionLoader
                 ParseDouble(parametersByName["hitch_offset"]),
                 ParseOptional("wheel_base") ?? 0,
                 ParseOptional("max_steer_angle") ?? 0,
-                ParseOptional("max_towbar_angle"),
-                ParseOptional("towbar_length")),
+                ParseOptional("towbar_length"),
+                ParseOptional("max_towbar_angle")),
             urdf) with
         {
             Hitch = ReadCollisionCylinder(urdf),
-            Towbar = ReadTowbar(urdf)
+            Towbar = ReadTowbar()
         };
 
         double? ParseOptional(string name)
             => parametersByName.TryGetValue(name, out var text)
                 ? ParseDouble(text)
                 : null;
+
+        // Read the towbar link's visual mesh and its eye and head cylinders.
+        TowbarDescription? ReadTowbar()
+        {
+            using var reader = XmlReader.Create(new StringReader(urdf));
+            while (reader.GetAttribute("name") != "towbar")
+                if (!reader.ReadToFollowing("link"))
+                    return null;
+
+            reader.ReadToFollowing("mesh");
+            return reader.GetAttribute("filename") is { } filename
+                && ReadCylinder(reader) is { } eye
+                && ReadCylinder(reader) is { } head
+                    ? new(filename, eye, head)
+                    : throw new FormatException(
+                        "A towbar needs a mesh, and eye and head cylinders.");
+        }
     }
 
     /// <summary>
@@ -114,64 +133,33 @@ public static class VehicleDescriptionLoader
     private static Cylinder3d? ReadCollisionCylinder(string urdf)
     {
         using var reader = XmlReader.Create(new StringReader(urdf));
+        if (ReadCylinder(reader) is not { } cylinder)
+            return null;
+
+        reader.ReadToFollowing("joint");
+        reader.ReadToFollowing("origin");
+        var position = ReadVector(reader, "xyz");
+        return new(
+            cylinder.Footprint with { Center = new(position[0], position[1]) },
+            cylinder.MinZ + position[2],
+            cylinder.MaxZ + position[2]);
+    }
+
+    // Read the next collision cylinder in its link frame.
+    private static Cylinder3d? ReadCylinder(XmlReader reader)
+    {
         reader.ReadToFollowing("collision");
         reader.ReadToFollowing("origin");
-        var centerZ = ReadVector(reader, "xyz")[2];
+        var center = ReadVector(reader, "xyz");
         if (!reader.ReadToFollowing("cylinder"))
             return null;
 
         var radius = ParseDouble(reader.GetAttribute("radius")!);
         var halfLength = ParseDouble(reader.GetAttribute("length")!) / 2;
-        reader.ReadToFollowing("joint");
-        reader.ReadToFollowing("origin");
-        var position = ReadVector(reader, "xyz");
-        centerZ += position[2];
         return new(
-            new(new(position[0], position[1]), radius),
-            centerZ - halfLength,
-            centerZ + halfLength);
-    }
-
-    // Read the towbar link's boxes and group those that touch the hitch and the
-    // towed gear.
-    private static CollisionObject? ReadTowbar(string urdf)
-    {
-        using var reader = XmlReader.Create(new StringReader(urdf));
-        reader.ReadToFollowing("robot");
-        var tugName = reader.GetAttribute("name");
-        while (reader.GetAttribute("name") != "towbar")
-            if (!reader.ReadToFollowing("link"))
-                return null;
-
-        using var link = reader.ReadSubtree();
-        List<ConvexPrism3d> prisms = [];
-        HashSet<int> couplingPrismIndices = [];
-        while (link.ReadToFollowing("collision"))
-        {
-            if (link.GetAttribute("name") is "eye" or "shank" or "head")
-                couplingPrismIndices.Add(prisms.Count);
-            link.ReadToFollowing("origin");
-            var center = ReadVector(link, "xyz");
-            link.ReadToFollowing("box");
-            var size = ReadVector(link, "size");
-            var (minX, maxX) = (center[0] - size[0] / 2, center[0] + size[0] / 2);
-            var (minY, maxY) = (center[1] - size[1] / 2, center[1] + size[1] / 2);
-            prisms.Add(new(
-                new(
-                [
-                    new(minX, minY),
-                    new(maxX, minY),
-                    new(maxX, maxY),
-                    new(minX, maxY)
-                ]),
-                center[2] - size[2] / 2,
-                center[2] + size[2] / 2));
-        }
-        return new(
-            $"{tugName}/towbar",
-            new([.. prisms]),
-            default,
-            CollisionGroupPrismIndices: couplingPrismIndices);
+            new(new(center[0], center[1]), radius),
+            center[2] - halfLength,
+            center[2] + halfLength);
     }
 
     // URDF defaults omitted position and rotation vectors to zero.

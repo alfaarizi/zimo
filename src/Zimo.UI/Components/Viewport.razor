@@ -76,9 +76,6 @@
             _dotNetHelper = DotNetObjectReference.Create(this);
             _viewport = module.Invoke<IJSInProcessObjectReference>(
                 "initialize", _host, _dotNetHelper);
-            foreach (var towbar in _monitor.Towbars)
-                _viewport.InvokeVoid(
-                    "setCollider", towbar.Id, SerializeCollider(towbar.Shape));
         }
 
         if (_viewport is null)
@@ -261,6 +258,14 @@
     }
 
     /// <summary>
+    /// Gets the cell size, in meters, for the collider of the model at
+    /// <paramref name="url"/>.
+    /// </summary>
+    [JSInvokable]
+    public double GetColliderCellSize(string url)
+        => _monitor.GetColliderCellSize(url);
+
+    /// <summary>
     /// Sets the collider of the model at <paramref name="url"/> from the prisms
     /// that its mesh decomposed into off the UI thread, and returns the prisms
     /// with their bounding cylinders as JSON.
@@ -281,13 +286,10 @@
             ]));
         Scene.ApplyRules();
         await SceneChanged.InvokeAsync();
-        return SerializeCollider(collider);
-    }
-
-    private static string SerializeCollider(CompoundShape collider)
-        => JsonSerializer.Serialize(
+        return JsonSerializer.Serialize(
             new ColliderShapes(collider.Prisms, collider.BoundingCylinders),
             AppJsonContext.Default.ColliderShapes);
+    }
 
     public void Dispose()
     {

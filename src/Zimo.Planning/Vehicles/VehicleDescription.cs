@@ -16,18 +16,16 @@ namespace Zimo.Planning.Vehicles;
 /// <param name="VisualMeshOrigin">
 /// The pose of the model frame relative to the vehicle's base link.
 /// </param>
-/// <param name="TowedGear">
-/// The towed gear's collision cylinder in the base link frame, or
-/// <see langword="null"/> for a tug.
-/// </param>
 /// <param name="Hitch">
 /// The hitch's collision cylinder in the base link frame, or
 /// <see langword="null"/> for aircraft.
 /// </param>
+/// <param name="TowedGear">
+/// The towed gear's collision cylinder in the base link frame, or
+/// <see langword="null"/> for a tug.
+/// </param>
 /// <param name="Towbar">
-/// The towbar's collision geometry in its local frame, or
-/// <see langword="null"/> if absent. Its collision group contains the
-/// parts that may touch the hitch or towed gear.
+/// The towbar's description, or <see langword="null"/> if absent.
 /// </param>
 /// <remarks>
 /// Based on URDF links, visual meshes, and MoveIt's robot description.
@@ -36,9 +34,9 @@ public sealed record VehicleDescription<TInfo>(
     TInfo Info,
     string VisualMeshFilename,
     Pose2d VisualMeshOrigin,
-    Cylinder3d? TowedGear = null,
     Cylinder3d? Hitch = null,
-    CollisionObject? Towbar = null)
+    Cylinder3d? TowedGear = null,
+    TowbarDescription? Towbar = null)
 {
     /// <summary>
     /// Gets or initializes the collision geometry in the model frame.
@@ -69,10 +67,7 @@ public sealed record VehicleDescription<TInfo>(
             // Split prisms that span both the hitch and the chassis.
             if (Hitch is not null)
                 field = value = value.SplitAt(modelCoupling);
-            CouplingPrismIndices = Enumerable.Range(0, value.Prisms.Length)
-                .Where(prismIndex => modelCoupling.Contains(
-                    value.Prisms[prismIndex]))
-                .ToHashSet();
+            CouplingPrismIndices = value.FindPrismsInside(modelCoupling);
         }
     }
 
