@@ -14,7 +14,6 @@ const PIXELS_PER_METER = 10;
 
 const HANDLE = {
     pose: { x: 3, y: -4, theta: 2.5 },
-    length: 5.2,
     minAngle: -30 * DEGREE,
     maxAngle: 30 * DEGREE,
     canRotateInPlace: false

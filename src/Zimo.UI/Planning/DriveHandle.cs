@@ -3,13 +3,13 @@ using Zimo.Core.Numerics;
 namespace Zimo.UI.Planning;
 
 /// <summary>
-/// Represents a vehicle's drive handle, an arrow on the floor from the towed
-/// gear, or where a tug holds it, which drags to drive the vehicle.
+/// Represents a vehicle's drive handle, an arrow on the floor from the center of
+/// its steered axle, or of the drive axle of a tug that rotates in place, which
+/// drags to drive the vehicle.
 /// </summary>
 /// <param name="Pose">
 /// The handle's pose, at its start, heading straight ahead of the vehicle.
 /// </param>
-/// <param name="Length">The handle's length, in meters.</param>
 /// <param name="MinAngle">
 /// The most the handle turns clockwise from straight ahead, in radians, as
 /// zero or less.
@@ -26,7 +26,6 @@ namespace Zimo.UI.Planning;
 /// </param>
 internal readonly record struct DriveHandle(
     Pose2d Pose,
-    double Length,
     double MinAngle,
     double MaxAngle,
     bool CanRotateInPlace);

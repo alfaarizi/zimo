@@ -280,30 +280,22 @@ internal sealed class PlanningSceneMonitor
     /// that it is part of, if any. For an aircraft, this is the tug connected to
     /// it, if any.
     /// </summary>
-    public DriveHandle? GetDriveHandle(Scene scene, string? vehicleId)
+    public DriveHandle? GetDriveHandle(string? vehicleId)
     {
-        // An aircraft's drive handle's length, in meters, about a connected
-        // Mototok TWIN 7500's.
-        const double AircraftDriveHandleLength = 5.2;
-
         if (!TryFindDrivenVehicle(vehicleId, out var tug, out var aircraft))
             return null;
 
         if (tug is null)
         {
             var aircraftInfo = aircraft!.Description.Info;
-            var towedGear = aircraftInfo.GetCouplingPoint(aircraft.Pose);
             return new(
-                new(towedGear.X, towedGear.Y, aircraft.Pose.Theta),
-                AircraftDriveHandleLength,
+                aircraft.Pose.TransformPose(new(aircraftInfo.Wheelbase, 0, 0)),
                 -aircraftInfo.MaxTowingAngle,
                 aircraftInfo.MaxTowingAngle,
                 false);
         }
 
         var info = tug.Description.Info;
-        // From where it holds the towed gear, or would.
-        var (x, y) = info.GetCouplingPoint(tug.Pose, tug.TowbarAngle);
         var isAckermann = info.MotionModel == MotionModel.Ackermann;
         // A differential-drive tug rotates in place, any way, or while
         // connected, as far as the articulation angle that it turns stays
@@ -326,8 +318,8 @@ internal sealed class PlanningSceneMonitor
                     maxArticulationAngle - articulationAngle, 0, Math.PI));
         }
         return new(
-            new(x, y, tug.Pose.Theta),
-            GetDriveHandleLength(scene, tug),
+            // The base link of a differential-drive tug, as it has no wheelbase.
+            tug.Pose.TransformPose(new(info.Wheelbase, 0, 0)),
             minAngle,
             maxAngle,
             !isAckermann);
@@ -347,11 +339,10 @@ internal sealed class PlanningSceneMonitor
     /// How far the handle is pulled, in meters, negative to push.
     /// </param>
     /// <remarks>
-    /// Follows the vehicle's motion model. An Ackermann tug rolls along the arc
-    /// that its steering sets, a differential-drive tug rotates in place, then
-    /// rolls straight, and an aircraft alone rolls about its main gear as its
-    /// towed gear rolls along the handle, at a towing angle. A connected tug
-    /// holds an articulation angle at its limit, steering as little as needed
+    /// Follows the vehicle's motion model. The steered axle of an Ackermann tug,
+    /// or the towed gear of an aircraft alone, rolls along the handle. A
+    /// differential-drive tug rotates in place, then rolls straight. A connected
+    /// tug holds an articulation angle at its limit, steering as little as needed
     /// within its own, as a driver would, and from past one, where the gizmo
     /// can leave it, moves no further past.
     /// </remarks>
@@ -361,52 +352,53 @@ internal sealed class PlanningSceneMonitor
         double handleAngle,
         double handleTravel)
     {
-        // The longest move of a drive handle's tip integrated at once, in
-        // meters, well within RK4's half-millimeter accuracy at half-meter
-        // steps.
-        const double MaxDriveStep = 0.1;
+        // The longest travel, in meters, and turn, in radians, integrated at
+        // once, named after Nav2's trajectory generator. The turn's square is
+        // within LimitYawRate's margin, so a tug pushed along a limit never sticks.
+        const double LinearGranularity = 0.1;
+        const double AngularGranularity = 0.01;
 
         if (!TryFindDrivenVehicle(vehicleId, out var tug, out var aircraft))
             return;
 
+        var wheelbase = tug?.Description.Info.Wheelbase
+            ?? aircraft!.Description.Info.Wheelbase;
+        // In place to the angle, then straight, or along the arc that the steered
+        // axle sets as it rolls along the handle.
+        var (rotation, travel, turn)
+            = tug?.Description.Info.MotionModel == MotionModel.DifferentialDrive
+                ? (handleAngle, handleTravel, 0.0)
+                : (
+                    0.0,
+                    handleTravel * Math.Cos(handleAngle),
+                    handleTravel * Math.Sin(handleAngle) / wheelbase);
         if (tug is null)
         {
-            // As the towed gear leads, at a towing angle, as the chain model's
-            // leading unit.
-            var movedPose = aircraft!.Pose.MoveAlongArc(
-                handleTravel * Math.Cos(handleAngle),
-                handleTravel * Math.Sin(handleAngle)
-                    / aircraft.Description.Info.Wheelbase);
+            var movedPose = aircraft!.Pose.MoveAlongArc(travel, turn);
             scene.SetBoxes(
                 [.. MoveSubtree(scene, aircraft.Id, aircraft.Pose, movedPose)]);
             return;
         }
 
-        // Along the arc that its steering sets, or rotating in place to the
-        // angle, then straight.
-        var info = tug.Description.Info;
-        var (rotation, turn) = info.MotionModel == MotionModel.Ackermann
-            ? (0.0, handleTravel * info.ComputeCurvature(handleAngle))
-            : (handleAngle, 0.0);
         if (aircraft is null)
         {
             var movedPose = tug.Pose
                 .MoveAlongArc(0, rotation)
-                .MoveAlongArc(handleTravel, turn);
+                .MoveAlongArc(travel, turn);
             scene.SetBoxes([.. MoveTug(scene, tug, movedPose, 0)]);
             return;
         }
 
-        var vehicle = new ArticulatedVehicle(info, aircraft.Description.Info);
-        var handleLength = GetDriveHandleLength(scene, tug);
+        var vehicle = new ArticulatedVehicle(
+            tug.Description.Info, aircraft.Description.Info);
         var state = new ArticulatedVehicleState(
             tug.Pose, tug.ComputeTowingAngle(aircraft), tug.TowbarAngle);
         // From the state too, so it turns no full turn from the pose after.
         var aircraftPose = vehicle.GetAircraftPose(state);
         if (rotation != 0)
             PropagateWithinLimits(0, rotation);
-        if (handleTravel != 0)
-            PropagateWithinLimits(handleTravel, turn);
+        if (travel != 0)
+            PropagateWithinLimits(travel, turn);
         scene.SetBoxes(
         [
             .. MoveTug(scene, tug, state.TugPose, state.TowbarAngle),
@@ -417,16 +409,13 @@ internal sealed class PlanningSceneMonitor
                 vehicle.GetAircraftPose(state))
         ]);
 
-        // Advances the state along an arc, in steps that move the handle's tip
-        // at most MaxDriveStep, each turning as near the turn as the vehicle's
-        // limits allow, up to where none does.
+        // Advances the state along an arc, in steps that each turn as near the
+        // turn as the vehicle's limits allow, up to where none does.
         void PropagateWithinLimits(double arcTravel, double arcTurn)
         {
-            var stepCount = Math.Max(
-                (int)Math.Ceiling(
-                    Math.Max(Math.Abs(arcTravel), handleLength * Math.Abs(arcTurn))
-                        / MaxDriveStep),
-                1);
+            var stepCount = (int)Math.Ceiling(Math.Max(
+                Math.Abs(arcTravel) / LinearGranularity,
+                Math.Abs(arcTurn) / AngularGranularity));
             var duration = 1.0 / stepCount;
             var isWithinLimits = vehicle.AreArticulationAnglesWithinLimits(state);
             for (var stepIndex = 0; stepIndex < stepCount; stepIndex++)
@@ -472,16 +461,6 @@ internal sealed class PlanningSceneMonitor
 
     private static string GetColliderId(string vehicleId)
         => $"{vehicleId}/{SceneExtensions.PrismsPath}";
-
-    // A tug's drive handle's length, in meters.
-    private static double GetDriveHandleLength(Scene scene, Tug tug)
-    {
-        // In tug lengths, past its towbar, if any.
-        const double DriveHandleToTugLengthRatio = 2;
-
-        return DriveHandleToTugLengthRatio * 2 * scene[tug.Id].Box.HalfLength
-            + (tug.Description.Info.TowbarLength ?? 0);
-    }
 
     // A tug's towbar part, if any, from its hitch at the towbar angle.
     private static BoxPrimitive? CreateTowbar(

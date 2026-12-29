@@ -144,8 +144,7 @@ public class PlanningSceneMonitorTests
             tow.State.TowbarAngle,
             1e-9);
         Assert.Equal(
-            monitor.GetDriveHandle(scene, "tug"),
-            monitor.GetDriveHandle(scene, "aircraft"));
+            monitor.GetDriveHandle("tug"), monitor.GetDriveHandle("aircraft"));
     }
 
     [Theory]
@@ -173,14 +172,33 @@ public class PlanningSceneMonitorTests
     {
         var tow = new Tow("mototok_twin_7500_ng", "cessna_172", 10 * Degree);
 
-        var handle = tow.Monitor.GetDriveHandle(tow.Scene, "tug")!.Value;
-        Assert.Equal(
-            handle, tow.Monitor.GetDriveHandle(tow.Scene, "tug/collider/prisms"));
-        Assert.Equal(handle, tow.Monitor.GetDriveHandle(tow.Scene, "aircraft"));
-        Assert.Null(tow.Monitor.GetDriveHandle(tow.Scene, null));
+        var handle = tow.Monitor.GetDriveHandle("tug")!.Value;
+        Assert.Equal(handle, tow.Monitor.GetDriveHandle("tug/collider/prisms"));
+        Assert.Equal(handle, tow.Monitor.GetDriveHandle("aircraft"));
+        Assert.Null(tow.Monitor.GetDriveHandle(null));
         // What the Cessna's 30 degree towing limit leaves.
         Assert.Equal(-40 * Degree, handle.MinAngle, 1e-4);
         Assert.Equal(20 * Degree, handle.MaxAngle, 1e-4);
+    }
+
+    // The Mototok TWIN 7500's drive axle, as it has no steered one.
+    [Theory]
+    [InlineData("lektro_ap8800sda_ez", 2.342)]
+    [InlineData("mototok_twin_7500_ng", 0)]
+    [InlineData("eagle_ett_12", 1.143)]
+    public void GetDriveHandle_Vehicle_StartsAtItsSteeredAxle(
+        string tugName,
+        double wheelbase)
+    {
+        var tow = new Tow(tugName, "cessna_172", 10 * Degree, 20 * Degree);
+
+        AssertEqual(
+            tow.TugPose.TransformPose(new(wheelbase, 0, 0)),
+            tow.Monitor.GetDriveHandle("tug")!.Value.Pose);
+        tow.Scene.Remove("tug");
+        AssertEqual(
+            tow.AircraftPose.TransformPose(new(1.651, 0, 0)),
+            tow.Monitor.GetDriveHandle("aircraft")!.Value.Pose);
     }
 
     [Theory]
@@ -254,17 +272,46 @@ public class PlanningSceneMonitorTests
         Assert.True(tow.AircraftPose.Theta > heading);
     }
 
+    [Fact]
+    public void Drive_OneLongPull_EndsWhereShortOnesDo()
+    {
+        var tow = new Tow("mototok_twin_7500_ng", "cessna_172", 20 * Degree);
+        var shortTow = new Tow("mototok_twin_7500_ng", "cessna_172", 20 * Degree);
+
+        tow.Drive("tug", 0, 2);
+        for (var stepIndex = 0; stepIndex < 40; stepIndex++)
+            shortTow.Drive("tug", 0, 0.05);
+
+        AssertEqual(shortTow.AircraftPose, tow.AircraftPose);
+    }
+
+    [Fact]
+    public void Drive_PushedAlongALimit_NeverSticks()
+    {
+        var tow = new Tow("lektro_ap8800sda_ez", "cessna_172");
+
+        for (var stepIndex = 0; stepIndex < 40; stepIndex++)
+        {
+            var pose = tow.TugPose;
+
+            tow.Drive("tug", 54 * Degree, -0.3);
+
+            Assert.True(pose.InverseTransformPose(tow.TugPose).X < -0.1);
+        }
+    }
+
     [Theory]
-    [InlineData("mototok_twin_7500_ng", 89, 1)]
-    [InlineData("mototok_twin_7500_ng", 0, -1)]
-    [InlineData("mototok_twin_7500_ng", 30, 0)]
-    [InlineData("lektro_ap8800sda_ez", -20, 1)]
-    [InlineData("lektro_ap8800sda_ez", 20, -1)]
-    [InlineData("eagle_ett_12", 20, 1)]
-    [InlineData("cessna_172", 20, 1)]
-    [InlineData("cessna_172", -30, -1)]
+    [InlineData("mototok_twin_7500_ng", null, 89, 1)]
+    [InlineData("mototok_twin_7500_ng", null, 0, -1)]
+    [InlineData("mototok_twin_7500_ng", null, 30, 0)]
+    [InlineData("lektro_ap8800sda_ez", 2.342, -54, 1)]
+    [InlineData("lektro_ap8800sda_ez", 2.342, 20, -1)]
+    [InlineData("eagle_ett_12", 1.143, 20, 1)]
+    [InlineData("cessna_172", 1.651, 20, 1)]
+    [InlineData("cessna_172", 1.651, -30, -1)]
     public void Drive_VehicleAlone_FollowsItsMotionModel(
         string name,
+        double? wheelbase,
         double degrees,
         double travel)
     {
@@ -275,12 +322,12 @@ public class PlanningSceneMonitorTests
         tow.Scene.Remove(isAircraft ? "tug" : "aircraft");
         var pose = isAircraft ? tow.AircraftPose : tow.TugPose;
         var angle = degrees * Degree;
-        var expectedPose = isAircraft
-            ? pose.MoveAlongArc(
-                travel * Math.Cos(angle), travel * Math.Sin(angle) / 1.651)
-            : tow.Vehicle.TugInfo is { MotionModel: MotionModel.Ackermann } info
-                ? pose.MoveAlongArc(travel, travel * info.ComputeCurvature(angle))
-                : pose.MoveAlongArc(0, angle).MoveAlongArc(travel, 0);
+        // The steered axle rolls by the travel, at the angle.
+        var expectedPose = wheelbase is null
+            ? pose.MoveAlongArc(0, angle).MoveAlongArc(travel, 0)
+            : pose.MoveAlongArc(
+                travel * Math.Cos(angle),
+                travel * Math.Sin(angle) / wheelbase.Value);
 
         tow.Drive(isAircraft ? "aircraft" : "tug", angle, travel);
 
@@ -589,7 +636,7 @@ public class PlanningSceneMonitorTests
         // Pulls the handle, turned to an angle, or as near as its range allows.
         public void Drive(string id, double angle, double travel)
         {
-            var handle = Monitor.GetDriveHandle(Scene, id)!.Value;
+            var handle = Monitor.GetDriveHandle(id)!.Value;
             Monitor.Drive(
                 Scene,
                 id,

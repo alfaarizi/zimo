@@ -137,7 +137,7 @@
                 VehicleId: Selection.ActiveId,
                 Json: JsonSerializer.Serialize(
                     Tool == EditorTool.Drive
-                        ? _monitor.GetDriveHandle(Scene, Selection.ActiveId)
+                        ? _monitor.GetDriveHandle(Selection.ActiveId)
                         : null,
                     AppJsonContext.Default.NullableDriveHandle));
             if (driveHandle != _lastSyncedDriveHandle)

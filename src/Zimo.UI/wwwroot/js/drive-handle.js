@@ -9,9 +9,10 @@ const RANGE_OPACITY = 0.12;
 const LINEAR_SLOP = 1e-9;
 const ANGULAR_SLOP = 1e-9;
 
-// In meters: the shaft's width and dashes, as Vehicle Tracking dots its
-// steering pointer, the head's length and width, and the radius of the picker
-// about the head.
+// In meters: the handle's length, so its head clears every vehicle's nose, the
+// shaft's width and dashes, as Vehicle Tracking dots its steering pointer, the
+// head's length and width, and the radius of the picker about the head.
+const HANDLE_LENGTH = 5.2;
 const SHAFT_WIDTH = 0.08;
 const DASH_LENGTH = 0.4;
 const GAP_LENGTH = 0.25;
@@ -20,13 +21,13 @@ const HEAD_WIDTH = 0.6;
 const PICKER_RADIUS = 0.6;
 
 /**
- * An arrow on the floor from the towed gear, or where a tug holds it, whose
- * head drags to drive the vehicle. It turns toward the pointer within its
- * range, drawn as a fan while hovered or dragged, and straightens when let
- * go. Each step of a drag is passed to drive(dragId, vehicleId, handleAngle,
- * handleTravel), with the drag's id, the angle from straight ahead in radians,
- * and how far the pointer pulls the tip, held as the head was grabbed, or
- * pushes it when negative.
+ * An arrow on the floor from the center of the vehicle's steered axle, or of the
+ * drive axle of a tug that rotates in place, whose head drags to drive the
+ * vehicle. It turns toward the pointer within its range, drawn as a fan while
+ * hovered or dragged, and straightens when let go. Each step of a drag is passed
+ * to drive(dragId, vehicleId, handleAngle, handleTravel), with the drag's id,
+ * the angle from straight ahead in radians, and how far the pointer pulls the
+ * tip, held as the head was grabbed, or pushes it when negative.
  */
 export function createDriveHandle(camera, canvas, drive, requestRender, signal) {
     const material = new THREE.MeshBasicMaterial({
@@ -41,9 +42,20 @@ export function createDriveHandle(camera, canvas, drive, requestRender, signal) 
     const rangeMaterial = material.clone();
     rangeMaterial.opacity = RANGE_OPACITY;
 
-    // Along +X, the shaft and the range built to each handle's length and
-    // range.
-    const shaft = new THREE.Mesh(new THREE.BufferGeometry(), material);
+    // Along +X, the shaft dashed up to the head.
+    const shaftLength = HANDLE_LENGTH - HEAD_LENGTH;
+    const dashes = [];
+    const dashPeriod = DASH_LENGTH + GAP_LENGTH;
+    for (let start = 0; start < shaftLength; start += dashPeriod) {
+        const end = Math.min(start + DASH_LENGTH, shaftLength);
+        dashes.push(new THREE.Shape([
+            new THREE.Vector2(start, -SHAFT_WIDTH / 2),
+            new THREE.Vector2(end, -SHAFT_WIDTH / 2),
+            new THREE.Vector2(end, SHAFT_WIDTH / 2),
+            new THREE.Vector2(start, SHAFT_WIDTH / 2)
+        ]));
+    }
+    const shaft = new THREE.Mesh(new THREE.ShapeGeometry(dashes), material);
     const head = new THREE.Mesh(
         new THREE.ShapeGeometry(new THREE.Shape([
             new THREE.Vector2(0, -HEAD_WIDTH / 2),
@@ -51,6 +63,7 @@ export function createDriveHandle(camera, canvas, drive, requestRender, signal) 
             new THREE.Vector2(0, HEAD_WIDTH / 2)
         ])),
         material);
+    head.position.x = shaftLength;
     // Wider than the head, to be easier to pick.
     const picker = new THREE.Mesh(
         new THREE.CircleGeometry(PICKER_RADIUS, 24)
@@ -74,7 +87,6 @@ export function createDriveHandle(camera, canvas, drive, requestRender, signal) 
     const hitPoint = new THREE.Vector3();
     let vehicleId = null;
     let driveHandle = null;
-    let builtShape = null;
     let isHovered = false;
     let drag = null;
     let dragCount = 0;
@@ -103,35 +115,6 @@ export function createDriveHandle(camera, canvas, drive, requestRender, signal) 
         range.visible = isOver || drag !== null;
         canvas.style.cursor = drag ? 'grabbing' : isOver ? 'grab' : '';
         requestRender();
-    }
-
-    // The shaft dashed, and the range swept by the tip, rebuilt when the
-    // length or range changes.
-    function build(length, minAngle, maxAngle) {
-        const shape = `${length} ${minAngle} ${maxAngle}`;
-        if (shape === builtShape)
-            return;
-
-        builtShape = shape;
-        const shaftLength = Math.max(length - HEAD_LENGTH, 0);
-        const dashes = [];
-        const dashPeriod = DASH_LENGTH + GAP_LENGTH;
-        for (let start = 0; start < shaftLength; start += dashPeriod) {
-            const end = Math.min(start + DASH_LENGTH, shaftLength);
-            dashes.push(new THREE.Shape([
-                new THREE.Vector2(start, -SHAFT_WIDTH / 2),
-                new THREE.Vector2(end, -SHAFT_WIDTH / 2),
-                new THREE.Vector2(end, SHAFT_WIDTH / 2),
-                new THREE.Vector2(start, SHAFT_WIDTH / 2)
-            ]));
-        }
-        shaft.geometry.dispose();
-        shaft.geometry = new THREE.ShapeGeometry(dashes);
-        head.position.x = shaftLength;
-
-        range.geometry.dispose();
-        range.geometry = new THREE.CircleGeometry(
-            length, 64, minAngle, maxAngle - minAngle);
     }
 
     // Toward where the tip should be, within the range. One that rotates in
@@ -170,13 +153,13 @@ export function createDriveHandle(camera, canvas, drive, requestRender, signal) 
         // Held as grabbed, so the head moves only once the pointer does: the
         // grab's distance short of the tip, and angle off the straight
         // pointer, about its start.
-        const { pose: { x, y, theta }, length } = driveHandle;
+        const { pose: { x, y, theta } } = driveHandle;
         const offsetX = hitPoint.x - x;
         const offsetY = hitPoint.y - y;
         drag = {
             id: ++dragCount,
             pointerId: event.pointerId,
-            grabOffset: length - Math.hypot(offsetX, offsetY),
+            grabOffset: HANDLE_LENGTH - Math.hypot(offsetX, offsetY),
             grabAngle: Math.atan2(offsetY, offsetX) - theta,
             target: null
         };
@@ -198,7 +181,7 @@ export function createDriveHandle(camera, canvas, drive, requestRender, signal) 
         if (event.pointerId !== drag.pointerId || !getFloorPoint(event))
             return;
 
-        const { pose: { x, y }, length, canRotateInPlace } = driveHandle;
+        const { pose: { x, y }, canRotateInPlace } = driveHandle;
         const offsetX = hitPoint.x - x;
         const offsetY = hitPoint.y - y;
         const distance = Math.max(
@@ -211,8 +194,8 @@ export function createDriveHandle(camera, canvas, drive, requestRender, signal) 
         const { bearing, angle } = turn();
         // A target behind the handle only pushes.
         const travel = Math.cos(bearing - angle) < 0
-            ? Math.min(distance - length, 0)
-            : distance - length;
+            ? Math.min(distance - HANDLE_LENGTH, 0)
+            : distance - HANDLE_LENGTH;
         if (Math.abs(travel) > LINEAR_SLOP
             || (canRotateInPlace && Math.abs(angle) > ANGULAR_SLOP))
             drive(drag.id, vehicleId, angle, travel);
@@ -244,6 +227,7 @@ export function createDriveHandle(camera, canvas, drive, requestRender, signal) 
         // Places the handle of a vehicle as parsed from .NET's DriveHandle
         // JSON, still turned toward a drag's target, or hides it when null.
         moveTo(nextVehicleId, nextDriveHandle) {
+            const lastDriveHandle = driveHandle;
             vehicleId = nextVehicleId;
             driveHandle = nextDriveHandle;
             handle.visible = driveHandle !== null;
@@ -253,11 +237,16 @@ export function createDriveHandle(camera, canvas, drive, requestRender, signal) 
                 return;
             }
 
-            const { pose: { x, y, theta }, length, minAngle, maxAngle }
-                = driveHandle;
+            const { pose: { x, y, theta }, minAngle, maxAngle } = driveHandle;
             handle.position.set(x, y, 0);
             handle.rotation.z = theta;
-            build(length, minAngle, maxAngle);
+            // Swept by the tip.
+            if (minAngle !== lastDriveHandle?.minAngle
+                || maxAngle !== lastDriveHandle.maxAngle) {
+                range.geometry.dispose();
+                range.geometry = new THREE.CircleGeometry(
+                    HANDLE_LENGTH, 64, minAngle, maxAngle - minAngle);
+            }
             turn();
         },
 
