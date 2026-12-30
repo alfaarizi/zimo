@@ -58,11 +58,17 @@ internal sealed class PlanningSceneMonitor
         // Finer, as a towbar turns close to the tug and the aircraft.
         const double TowbarCellSize = 0.01;
 
-        return _tugDescriptionsByUrl.Values.Any(
-            description => description.Towbar?.VisualMeshFilename == url)
-                ? TowbarCellSize
-                : CellSize;
+        return IsTowbar(url) ? TowbarCellSize : CellSize;
     }
+
+    /// <summary>
+    /// Tests whether the model at <paramref name="url"/> is an obstacle, as one
+    /// that no description names.
+    /// </summary>
+    public bool IsObstacle(string url)
+        => !_tugDescriptionsByUrl.ContainsKey(url)
+            && !_aircraftDescriptionsByUrl.ContainsKey(url)
+            && !IsTowbar(url);
 
     /// <summary>
     /// Sets the collider of the model at <paramref name="url"/>, in the model's
@@ -592,6 +598,10 @@ internal sealed class PlanningSceneMonitor
             movedBoxes.AddRange(PlaceWithParts(towbar, movedBoxes));
         return movedBoxes;
     }
+
+    private bool IsTowbar(string url)
+        => _tugDescriptionsByUrl.Values.Any(
+            description => description.Towbar?.VisualMeshFilename == url);
 
     // The vehicle at an id or that it is part of, as a tug, with the aircraft
     // connected to it, if any, or else as an aircraft alone.

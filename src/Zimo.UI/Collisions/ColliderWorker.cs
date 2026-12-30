@@ -21,6 +21,9 @@ public static partial class ColliderWorker
     /// <param name="cellSize">
     /// The voxel width and the merging tolerance, in meters.
     /// </param>
+    /// <param name="isObstacle">
+    /// Whether to leave out the floor, and what is lower than a cell above it.
+    /// </param>
     /// <returns>
     /// Prisms encoded by <see cref="ConvexPrismSerializer"/>.
     /// </returns>
@@ -28,10 +31,12 @@ public static partial class ColliderWorker
     public static double[] DecomposeMesh(
         double[] positions,
         int[] indices,
-        double cellSize)
+        double cellSize,
+        bool isObstacle)
         => ConvexPrismSerializer.Serialize(
             ConvexPrismDecomposer.Decompose(
                 new(positions, indices),
                 cellSize,
-                cellSize));
+                cellSize,
+                isObstacle ? cellSize : double.NegativeInfinity));
 }

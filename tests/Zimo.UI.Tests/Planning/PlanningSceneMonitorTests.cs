@@ -395,6 +395,18 @@ public class PlanningSceneMonitorTests
     }
 
     [Fact]
+    public void IsObstacle_ModelWithoutADescription_IsOne()
+    {
+        var tow = new Tow("eagle_ett_12", "cessna_172");
+        tow.Scene.ApplyRules();
+
+        Assert.True(tow.Monitor.IsObstacle("hangar.stl"));
+        foreach (var id in (string[])["tug", "tug/towbar", "aircraft"])
+            Assert.False(tow.Monitor.IsObstacle(
+                tow.Scene[id].Style.Model!.OriginalString));
+    }
+
+    [Fact]
     public void SetCollider_PrismPastATugsHitch_GetsItInParts()
     {
         var tow = new Tow("lektro_ap8800sda_ez", "cessna_172");

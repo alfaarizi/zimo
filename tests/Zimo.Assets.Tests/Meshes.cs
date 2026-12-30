@@ -5,27 +5,18 @@ using Point3d = (double X, double Y, double Z);
 /// <summary>Provides small triangle meshes for tests.</summary>
 internal static class Meshes
 {
-    /// <summary>
-    /// Creates a box's faces, wound to face out, or in when
-    /// <paramref name="isInward"/>, without the faces at the
-    /// <paramref name="missingFaceIndices"/>.
-    /// </summary>
+    /// <summary>Creates a box's faces, wound to face out.</summary>
     /// <remarks>
     /// Faces in the order -x, +x, -y, +y, -z, +z. In the scene frame +z is up.
     /// </remarks>
     internal static (double[] Positions, int[] Indices) CreateBox(
         Point3d min,
-        Point3d max,
-        bool isInward = false,
-        params int[] missingFaceIndices)
+        Point3d max)
     {
         List<double> positions = [];
         List<int> indices = [];
         for (var faceIndex = 0; faceIndex < 6; faceIndex++)
         {
-            if (missingFaceIndices.Contains(faceIndex))
-                continue;
-
             var axisIndex = faceIndex / 2;
             var isMax = faceIndex % 2 == 1;
             var uAxisIndex = (axisIndex + 1) % 3;
@@ -47,7 +38,7 @@ internal static class Meshes
             }
 
             // Wound so the normal points along the face's outward axis.
-            var outward = (isMax ? 1 : -1) * (isInward ? -1 : 1);
+            var outward = isMax ? 1 : -1;
             var normal = ComputeNormal(corners[0], corners[1], corners[2]);
             if (Math.Sign(GetComponent(normal, axisIndex)) != outward)
                 Array.Reverse(corners);

@@ -20,33 +20,6 @@ public sealed class HeightFieldTests
         AssertSolidMatches(field, 0, 1);
     }
 
-    [Fact]
-    public void CreateFromMesh_BoxWithoutOneSide_FillsTheInside()
-    {
-        // The open side lets every gap reach the outside, so the winding fills.
-        var (positions, indices) = Meshes.CreateBox(
-            (0, 0, 0),
-            (1, 1, 1),
-            missingFaceIndices: [1]);
-
-        var field = HeightField.CreateFromMesh(new(positions, indices), CellSize);
-
-        AssertSolidMatches(field, 0, 1);
-    }
-
-    [Fact]
-    public void CreateFromMesh_InwardShellInsideABox_FillsTheEnclosedCavity()
-    {
-        // The winding is zero in the cavity, which no gap path leaves.
-        var (positions, indices) = Meshes.Join(
-            Meshes.CreateBox((0, 0, 0), (1, 1, 1)),
-            Meshes.CreateBox((0.3, 0.3, 0.3), (0.7, 0.7, 0.7), isInward: true));
-
-        var field = HeightField.CreateFromMesh(new(positions, indices), CellSize);
-
-        AssertSolidMatches(field, 0, 1);
-    }
-
     [Theory]
     [InlineData(1, 7)]
     [InlineData(1.4142135623730951, 19)]
@@ -85,7 +58,8 @@ public sealed class HeightFieldTests
             for (var cellX = 0; cellX < grid.CellCountX; cellX++)
                 for (var cellZ = 0; cellZ < grid.CellCountZ; cellZ++)
                 {
-                    var (x, y) = grid.GetColumnCenter(cellX, cellY);
+                    var (x, y) = grid.IndexToWorld(
+                        new(cellX + 0.5, cellY + 0.5));
                     double[] center
                         = [x, y, grid.GetCellMinZ(cellZ) + grid.CellSize / 2];
                     var isSolid = IsSolid(field, cellX, cellY, cellZ);

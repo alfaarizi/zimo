@@ -56,7 +56,8 @@ public sealed class ConvexPrismDecomposerTests
             for (var cellX = 0; cellX < grid.CellCountX; cellX++)
                 for (var cellZ = 0; cellZ < grid.CellCountZ; cellZ++)
                 {
-                    var (x, y) = grid.GetColumnCenter(cellX, cellY);
+                    var (x, y) = grid.IndexToWorld(
+                        new(cellX + 0.5, cellY + 0.5));
                     (double X, double Y, double Z) center
                         = (x, y, grid.GetCellMinZ(cellZ) + CellSize / 2);
                     var isInPrism = prisms.Any(prism => Contains(prism, center));
@@ -78,6 +79,31 @@ public sealed class ConvexPrismDecomposerTests
                     + (solidCenter.Y - y) * (solidCenter.Y - y)
                     + (solidCenter.Z - z) * (solidCenter.Z - z))
                     <= Tolerance + PointTolerance);
+    }
+
+    [Fact]
+    public void Decompose_ClosedHallAboveItsFloor_LeavesItsAirFree()
+    {
+        // A cart stands on the floor, which closes the hall below.
+        var (positions, indices) = Meshes.Join(
+            Meshes.CreateBox((0, 0, 0), (6, 6, 3)),
+            Meshes.CreateBox((1, 1, 0), (2, 2, 1)));
+
+        var prisms = ConvexPrismDecomposer.Decompose(
+            new(positions, indices),
+            CellSize,
+            Tolerance,
+            minHeight: CellSize);
+
+        Assert.False(IsBlocked(4, 4, 1.5), "The air is blocked.");
+        Assert.False(IsBlocked(1.5, 1.5, 2), "The air over the cart is blocked.");
+        Assert.False(IsBlocked(4, 4, 0), "The floor is blocked.");
+        Assert.True(IsBlocked(0, 4, 1.5), "The wall is open.");
+        Assert.True(IsBlocked(4, 4, 3), "The roof is open.");
+        Assert.True(IsBlocked(1, 1.5, 0.5), "The cart is open.");
+
+        bool IsBlocked(double x, double y, double z)
+            => prisms.Any(prism => Contains(prism, (x, y, z)));
     }
 
     private static bool Contains(

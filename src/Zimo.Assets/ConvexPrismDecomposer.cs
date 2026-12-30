@@ -29,6 +29,9 @@ public static class ConvexPrismDecomposer
     /// Maximum distance, in meters, from a covered cell center to the nearest
     /// solid cell center.
     /// </param>
+    /// <param name="minHeight">
+    /// The height, in meters, below which surfaces are left out.
+    /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="mesh"/> has no vertices, <paramref name="cellSize"/> is
     /// not positive, or <paramref name="tolerance"/> is negative.
@@ -36,14 +39,15 @@ public static class ConvexPrismDecomposer
     public static ImmutableArray<ConvexPrism3d> Decompose(
         TriangleMesh mesh,
         double cellSize,
-        double tolerance)
+        double tolerance,
+        double minHeight = double.NegativeInfinity)
     {
         ArgumentOutOfRangeException.ThrowIfZero(
             mesh.Vertices.Length,
             nameof(mesh));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cellSize);
         ArgumentOutOfRangeException.ThrowIfNegative(tolerance);
-        var solid = HeightField.CreateFromMesh(mesh, cellSize);
+        var solid = HeightField.CreateFromMesh(mesh, cellSize, minHeight);
         var region = solid.Dilate(tolerance / cellSize);
         return Merge(solid, region, Split(solid));
 

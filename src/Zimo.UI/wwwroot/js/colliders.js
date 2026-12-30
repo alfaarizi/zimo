@@ -2,9 +2,10 @@ import * as THREE from '../lib/three/three.js';
 
 /**
  * The version of how colliders are built. Those stored by another version are
- * computed again.
+ * computed again. Raised too for a new vehicle, as its model may be stored as an
+ * obstacle, without its lowest parts.
  */
-export const COLLIDER_VERSION = 5;
+export const COLLIDER_VERSION = 6;
 
 // Segments per circle, so that a 20 m bounding circle stays round.
 const CIRCLE_SEGMENT_COUNT = 64;
@@ -46,10 +47,10 @@ const geometriesByShapes = new WeakMap();
 
 /**
  * Builds a mesh's collider off the UI thread from cells of cellSize meters, its
- * convex prisms, serialized by .NET's ConvexPrismSerializer. Takes the arrays'
- * buffers.
+ * convex prisms, serialized by .NET's ConvexPrismSerializer. An obstacle's leaves
+ * out the floor. Takes the arrays' buffers.
  */
-export function buildCollider(positions, indices, cellSize) {
+export function buildCollider(positions, indices, cellSize, isObstacle) {
     function startWorker() {
         const newWorker = new Worker(WORKER_URL, { type: 'module' });
         newWorker.addEventListener('message', ({ data: { id, prisms, error } }) => {
@@ -77,7 +78,7 @@ export function buildCollider(positions, indices, cellSize) {
     return new Promise((resolve, reject) => {
         jobsById.set(id, { resolve, reject });
         worker.postMessage(
-            { id, dotnetUrl: DOTNET_URL, positions, indices, cellSize },
+            { id, dotnetUrl: DOTNET_URL, positions, indices, cellSize, isObstacle },
             [positions.buffer, indices.buffer]);
     });
 }

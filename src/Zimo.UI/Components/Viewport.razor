@@ -266,6 +266,13 @@
         => _monitor.GetColliderCellSize(url);
 
     /// <summary>
+    /// Tests whether the model at <paramref name="url"/> is an obstacle.
+    /// </summary>
+    [JSInvokable]
+    public bool IsObstacle(string url)
+        => _monitor.IsObstacle(url);
+
+    /// <summary>
     /// Sets the collider of the model at <paramref name="url"/> from the prisms
     /// that its mesh decomposed into off the UI thread, and returns the prisms
     /// with their bounding cylinders as JSON.

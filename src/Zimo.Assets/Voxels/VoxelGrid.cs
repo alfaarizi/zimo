@@ -94,12 +94,6 @@ internal readonly record struct VoxelGrid(
     public double GetCellMinZ(int cellZ)
         => Origin.Z + cellZ * CellSize;
 
-    /// <summary>
-    /// Returns the center of a column in world coordinates, in meters.
-    /// </summary>
-    public Point2d GetColumnCenter(int cellX, int cellY)
-        => IndexToWorld(new(cellX + 0.5, cellY + 0.5));
-
     /// <summary>Converts a point from index space to meters.</summary>
     public Point2d IndexToWorld(Point2d point)
         => Origin.ToPoint2d() + CellSize * point;

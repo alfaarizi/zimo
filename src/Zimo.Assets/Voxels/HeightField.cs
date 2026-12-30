@@ -19,10 +19,6 @@ internal sealed class HeightField
     // Empty border for exterior flood filling.
     private const int BorderCellCount = 1;
 
-    // Minimum absolute winding number for interior classification.
-    // Based on Jacobson et al. (2013, 2016).
-    private const double MinInsideWinding = 0.5;
-
     // Accounts for rounding in dilation radius calculations.
     private const double RadiusTolerance = 1e-9;
 
@@ -82,25 +78,25 @@ internal sealed class HeightField
     /// </summary>
     /// <param name="mesh">The mesh, in the scene frame.</param>
     /// <param name="cellSize">The cell edge length, in meters.</param>
+    /// <param name="minHeight">
+    /// The height, in meters, below which surfaces are left out.
+    /// </param>
     /// <remarks>
     /// Clips triangles to columns and marks their full height ranges. Then fills
-    /// gaps disconnected from the exterior or classified as interior by winding tests.
-    /// Uses vertical crossings when balanced, otherwise generalized winding numbers.
-    /// Based on Recast's rasterizeTri and Jacobson et al. (2013).
+    /// gaps disconnected from the exterior. Based on Recast's rasterizeTri, V-HACD's
+    /// FLOOD_FILL, and Nav2's min_obstacle_height.
     /// </remarks>
-    public static HeightField CreateFromMesh(TriangleMesh mesh, double cellSize)
+    public static HeightField CreateFromMesh(
+        TriangleMesh mesh,
+        double cellSize,
+        double minHeight = double.NegativeInfinity)
     {
         var grid = VoxelGrid.CreateEnclosing(
             mesh.Vertices,
             cellSize,
             BorderCellCount);
         var columnCount = grid.ColumnCount;
-        var surfaceSpans = new HeightFieldBuilder(grid);
-
-        // Per-column linked lists of vertical centerline crossings.
-        int[] headCrossingIndices = [.. Enumerable.Repeat(-1, columnCount)];
-        List<(double Z, int Facing)> crossings = [];
-        List<int> nextCrossingIndices = [];
+        var solidSpans = new HeightFieldBuilder(grid);
 
         // Reusable clipping buffers, swapped instead of copied.
         Span<Point3d> remainingPolygon = stackalloc Point3d[MaxClippedVertexCount];
@@ -113,9 +109,8 @@ internal sealed class HeightField
             triangleIndex < mesh.TriangleCount;
             triangleIndex++)
         {
-            var triangle = mesh.GetTriangle(triangleIndex);
             (remainingPolygon[0], remainingPolygon[1], remainingPolygon[2])
-                = triangle;
+                = mesh.GetTriangle(triangleIndex);
             var remainingVertexCount = 3;
             var (triangleMinY, triangleMaxY) = Point3d.ComputeMinMax(
                 remainingPolygon[..remainingVertexCount],
@@ -173,24 +168,22 @@ internal sealed class HeightField
                     if (columnVertexCount == 0)
                         continue;
 
-                    // The clipped polygon intersects every cell in its height range.
-                    var columnIndex = grid.GetColumnIndex(cellX, cellY);
                     var (columnMinZ, columnMaxZ) = Point3d.ComputeMinMax(
                         columnPolygon[..columnVertexCount],
                         Axis3d.Z);
-                    surfaceSpans.AddSpan(
-                        columnIndex,
+                    if (columnMaxZ < minHeight)
+                        continue;
+
+                    // The clipped polygon intersects every cell in its height range.
+                    solidSpans.AddSpan(
+                        grid.GetColumnIndex(cellX, cellY),
                         new(
                             grid.GetCellZ(columnMinZ),
                             grid.GetCellZ(columnMaxZ) + 1));
-                    AddCenterlineCrossing(
-                        columnIndex,
-                        triangle,
-                        grid.GetColumnCenter(cellX, cellY));
                 }
             }
         }
-        var surface = surfaceSpans.ToHeightField();
+        var surface = solidSpans.ToHeightField();
 
         // Collects the gaps between consecutive spans in ascending height order,
         // as gaps open to the top or bottom of the grid are exterior already.
@@ -248,101 +241,11 @@ internal sealed class HeightField
                         MarkOutside(neighborGapIndex);
         }
 
-        // Fills interior gaps and merges adjacent spans.
-        FastWindingNumber? windingNumber = null;
-        var filledSpans = new HeightFieldBuilder(grid);
-        List<(double Z, int Facing)> columnCrossings = [];
-        for (var columnIndex = 0; columnIndex < columnCount; columnIndex++)
-        {
-            columnCrossings.Clear();
-            var facingSum = 0;
-            for (
-                var crossingIndex = headCrossingIndices[columnIndex];
-                crossingIndex >= 0;
-                crossingIndex = nextCrossingIndices[crossingIndex])
-            {
-                columnCrossings.Add(crossings[crossingIndex]);
-                facingSum += crossings[crossingIndex].Facing;
-            }
-            var areCrossingsBalanced
-                = columnCrossings.Count % 2 == 0 && facingSum == 0;
-
-            var spans = surface.GetSpans(columnIndex);
-            for (var spanIndex = 0; spanIndex < spans.Length; spanIndex++)
-            {
-                var span = spans[spanIndex];
-                if (spanIndex == 0)
-                {
-                    filledSpans.AddSpan(columnIndex, span);
-                    continue;
-                }
-
-                var (_, gapCellZStart, _, isOutside)
-                    = gaps[firstGapIndices[columnIndex] + spanIndex - 1];
-                var isFilled = !isOutside;
-                var gapMinZ = grid.GetCellMinZ(gapCellZStart);
-                if (!isFilled && areCrossingsBalanced)
-                {
-                    var crossingWinding = 0;
-                    foreach (var (z, facing) in columnCrossings)
-                        if (z < gapMinZ)
-                            crossingWinding += facing;
-                    isFilled = crossingWinding != 0;
-                }
-                else if (!isFilled)
-                {
-                    // Uses generalized winding numbers for unbalanced crossings.
-                    windingNumber ??= new(mesh);
-                    var gapMaxZ = grid.GetCellMinZ(span.CellZStart);
-                    var middleZ = (gapMinZ + gapMaxZ) / 2;
-                    var (cellX, cellY) = grid.GetColumn(columnIndex);
-                    var (centerX, centerY) = grid.GetColumnCenter(cellX, cellY);
-                    isFilled = Math.Abs(windingNumber.Compute(
-                        new(centerX, centerY, middleZ)))
-                        >= MinInsideWinding;
-                }
-
-                // Fills the gap by extending the next span to merge
-                // with the preceding span.
-                filledSpans.AddSpan(
-                    columnIndex,
-                    isFilled
-                        ? span with { CellZStart = gapCellZStart }
-                        : span);
-            }
-        }
-        return filledSpans.ToHeightField();
-
-        // Records the height and orientation of a vertical centerline crossing.
-        // Resolves shared-edge ties using an infinitesimal (e, e^2) offset. Based on
-        // Edelsbrunner and Mucke's Simulation of Simplicity.
-        void AddCenterlineCrossing(
-            int columnIndex,
-            in Triangle3d triangle,
-            Point2d columnCenter)
-        {
-            var (a, b, c) = triangle;
-            var edgeAB = Point2d.Cross(a.ToPoint2d(), b.ToPoint2d(), columnCenter);
-            var edgeBC = Point2d.Cross(b.ToPoint2d(), c.ToPoint2d(), columnCenter);
-            var edgeCA = Point2d.Cross(c.ToPoint2d(), a.ToPoint2d(), columnCenter);
-            var area = edgeAB + edgeBC + edgeCA;
-            var side = GetSide(edgeAB, a, b);
-            if (area == 0
-                || side != GetSide(edgeBC, b, c)
-                || side != GetSide(edgeCA, c, a))
-                return;
-
-            // Interpolates the crossing height using barycentric weights.
-            var z = (edgeBC * a.Z + edgeCA * b.Z + edgeAB * c.Z) / area;
-            crossings.Add((z, Math.Sign(area)));
-            nextCrossingIndices.Add(headCrossingIndices[columnIndex]);
-            headCrossingIndices[columnIndex] = crossings.Count - 1;
-
-            static int GetSide(double edge, Point3d start, Point3d end)
-                => edge != 0 ? Math.Sign(edge)
-                    : end.Y != start.Y ? -Math.Sign(end.Y - start.Y)
-                    : Math.Sign(end.X - start.X);
-        }
+        // Fills interior gaps, which merges the spans around them.
+        foreach (var (columnIndex, cellZStart, cellZEnd, isOutside) in gaps)
+            if (!isOutside)
+                solidSpans.AddSpan(columnIndex, new(cellZStart, cellZEnd));
+        return solidSpans.ToHeightField();
 
         // Marks a gap as exterior and queues it to spread to its neighbors.
         void MarkOutside(int gapIndex)

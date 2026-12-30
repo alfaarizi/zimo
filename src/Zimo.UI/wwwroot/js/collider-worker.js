@@ -6,7 +6,7 @@
 let appExports = null;
 
 self.addEventListener('message', async (
-    { data: { id, dotnetUrl, positions, indices, cellSize } }) => {
+    { data: { id, dotnetUrl, positions, indices, cellSize, isObstacle } }) => {
     function startRuntime() {
         appExports ??= (async () => {
             const { dotnet } = await import(dotnetUrl);
@@ -19,7 +19,7 @@ self.addEventListener('message', async (
     try {
         const { ColliderWorker } = (await startRuntime()).Zimo.UI.Collisions;
         const prisms = ColliderWorker.DecomposeMesh(
-            positions, indices, cellSize);
+            positions, indices, cellSize, isObstacle);
         self.postMessage({ id, prisms }, [prisms.buffer]);
     } catch (error) {
         self.postMessage({ id, error: String(error) });

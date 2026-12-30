@@ -419,8 +419,10 @@ function createViewport() {
                             = (await loadModel(url)).extractMesh();
                         const cellSize = await dotNetHelper.invokeMethodAsync(
                             'GetColliderCellSize', url);
+                        const isObstacle = await dotNetHelper.invokeMethodAsync(
+                            'IsObstacle', url);
                         const prisms = await buildCollider(
-                            positions, indices, cellSize);
+                            positions, indices, cellSize, isObstacle);
                         storeCollider(url, prisms);
                         return prisms;
                     })
