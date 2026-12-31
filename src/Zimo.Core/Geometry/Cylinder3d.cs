@@ -1,6 +1,3 @@
-using System.Runtime.CompilerServices;
-using Zimo.Core.Numerics;
-
 namespace Zimo.Core.Geometry;
 
 /// <summary>Represents an upright cylinder with a circular footprint.</summary>
@@ -27,21 +24,6 @@ public readonly record struct Cylinder3d
         Footprint = footprint;
         MinZ = minZ;
         MaxZ = maxZ;
-    }
-    /// <summary>
-    /// Tests whether the cylinders overlap or touch, with <paramref name="otherPose"/>
-    /// expressed in this cylinder's frame.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Intersects(in Cylinder3d other, in Pose2d otherPose)
-    {
-        if (MaxZ < other.MinZ || other.MaxZ < MinZ)
-            return false;
-
-        return Footprint.Intersects(other.Footprint with
-        {
-            Center = otherPose.TransformPoint(other.Footprint.Center)
-        });
     }
 
     /// <summary>

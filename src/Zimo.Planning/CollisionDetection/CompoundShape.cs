@@ -1,135 +1,104 @@
 using System.Collections.Immutable;
-using System.Runtime.InteropServices;
 using Zimo.Core.Geometry;
 using Zimo.Core.Numerics;
 
 namespace Zimo.Planning.CollisionDetection;
 
-/// <summary>Represents convex prisms in a bounding cylinder hierarchy.</summary>
+/// <summary>Represents convex prisms in a bounding box tree.</summary>
 /// <remarks>
-/// Each node bounds its prisms' footprints and height range. Traversal splits the
-/// larger non-leaf node and tests leaf pairs using SAT. Based on Bullet's
-/// btCompoundShape, OBBTree, and Box2D's b2CollidePolygons.
+/// Each node bounds its prisms. Traversal splits the non-leaf node with the larger
+/// surface area and tests leaf pairs using SAT. Based on Bullet's btCompoundShape
+/// and btDbvt, FCL's firstOverSecond, and Box2D's b2CollidePolygons.
 /// </remarks>
 public sealed class CompoundShape
 {
-    // Bounds the traversal stack for two median-split trees of up to 31 levels each.
-    private const int StackCapacity = 64;
+    // The root occupies index zero, and siblings occupy consecutive indices.
+    // Leaf nodes store zero surface area to prevent further subdivision.
+    private readonly (
+        Aabb3d BoundingBox,
+        double SurfaceArea,
+        int FirstChildIndex,
+        int PrismIndex)[] _nodes;
 
-    // Inflates circle radii to account for rounding, in meters.
-    private const double RadiusEpsilon = 1e-9;
-
-    // Ensures deterministic tree construction.
-    private const int ShuffleSeed = 1;
-
-    // Stores sibling nodes at consecutive indices.
-    private readonly Cylinder3d[] _boundingCylinders;
-    private readonly int[] _firstChildIndices;
-    private readonly int[] _prismIndices;
+    // Maximum number of edges from the root to a leaf.
+    private readonly int _height;
 
     /// <summary>Gets the prisms in their original order.</summary>
     public ImmutableArray<ConvexPrism3d> Prisms { get; }
 
-    /// <summary>Gets the bounding circle of all prism footprints.</summary>
-    public Circle2d BoundingCircle
-        => _boundingCylinders.Length == 0
-            ? default
-            : _boundingCylinders[0].Footprint;
-
-    /// <summary>
-    /// Gets the nodes' bounding cylinders, starting with the root.
-    /// </summary>
-    public ImmutableArray<Cylinder3d> BoundingCylinders
-        => ImmutableCollectionsMarshal.AsImmutableArray(_boundingCylinders);
+    /// <summary>Gets the nodes' bounding boxes, starting with the root.</summary>
+    public ImmutableArray<Aabb3d> BoundingBoxes
+        => [.. _nodes.Select(node => node.BoundingBox)];
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CompoundShape"/> class.
     /// </summary>
     /// <remarks>
-    /// Recursively splits prisms at the median of their circle centers
-    /// along the axis of greatest spread.
+    /// Builds the hierarchy from the bottom up by merging mutual nearest
+    /// neighbors. The nearest neighbor minimizes the surface area of the
+    /// combined bounding box.
+    /// Based on Bullet's optimizeBottomUp and Walter et al.,
+    /// "Fast Agglomerative Clustering for Rendering" (2008).
     /// </remarks>
     public CompoundShape(ImmutableArray<ConvexPrism3d> prisms)
     {
         Prisms = prisms;
-        var nodeCount = Math.Max(2 * prisms.Length - 1, 0);
-        _boundingCylinders = new Cylinder3d[nodeCount];
-        _firstChildIndices = new int[nodeCount];
-        _prismIndices = new int[nodeCount];
-        if (nodeCount == 0)
+        _nodes = new (Aabb3d, double, int, int)[
+            Math.Max(2 * prisms.Length - 1, 0)];
+        if (prisms.IsEmpty)
             return;
 
-        var circles = new Circle2d[prisms.Length];
-        for (var prismIndex = 0; prismIndex < prisms.Length; prismIndex++)
-            circles[prismIndex] = Circle2d.CreateMinEnclosing(
-                prisms[prismIndex].Footprint.Vertices.AsSpan());
-        // Stores prism indices in tree order, with a contiguous range per node.
-        int[] prismOrder = [.. Enumerable.Range(0, prisms.Length)];
-        var splitCoordinates = new double[prisms.Length];
-        var vertexBuffer = new Point2d[
-            prisms.Sum(prism => prism.Footprint.Vertices.Length)];
-        var random = new Random(ShuffleSeed);
-        var nextNodeIndex = 1;
-        Build(0, 0, prisms.Length);
-
-        void Build(int nodeIndex, int orderStart, int orderEnd)
+        // Track the remaining subtree roots and their heights.
+        List<((Aabb3d BoundingBox, double, int, int) Node, int Height)> roots
+            = [.. prisms.Select((prism, prismIndex)
+                => ((prism.ComputeAabb(), 0d, -1, prismIndex), 0))];
+        var firstChildIndex = _nodes.Length;
+        var rootIndex = 0;
+        var nearestIndex = FindNearest(rootIndex);
+        while (roots.Count > 1)
         {
-            if (orderEnd - orderStart == 1)
+            // Merge two roots only when each is the other's nearest neighbor.
+            var nextIndex = FindNearest(nearestIndex);
+            if (nextIndex != rootIndex)
             {
-                var prismIndex = prismOrder[orderStart];
-                var (center, radius) = circles[prismIndex];
-                _boundingCylinders[nodeIndex] = new(
-                    new(center, radius + RadiusEpsilon),
-                    prisms[prismIndex].MinZ,
-                    prisms[prismIndex].MaxZ);
-                _firstChildIndices[nodeIndex] = -1;
-                _prismIndices[nodeIndex] = prismIndex;
-                return;
+                (rootIndex, nearestIndex) = (nearestIndex, nextIndex);
+                continue;
             }
 
-            var (minX, maxX) = (double.MaxValue, double.MinValue);
-            var (minY, maxY) = (double.MaxValue, double.MinValue);
-            for (var orderIndex = orderStart; orderIndex < orderEnd; orderIndex++)
-            {
-                var (x, y) = circles[prismOrder[orderIndex]].Center;
-                (minX, maxX) = (Math.Min(minX, x), Math.Max(maxX, x));
-                (minY, maxY) = (Math.Min(minY, y), Math.Max(maxY, y));
-            }
-            var isSplitAlongX = maxX - minX >= maxY - minY;
-            for (var orderIndex = orderStart; orderIndex < orderEnd; orderIndex++)
-            {
-                var center = circles[prismOrder[orderIndex]].Center;
-                splitCoordinates[orderIndex] = isSplitAlongX ? center.X : center.Y;
-            }
-            splitCoordinates.AsSpan(orderStart, orderEnd - orderStart)
-                .Sort(prismOrder.AsSpan(orderStart, orderEnd - orderStart));
+            var (node, height) = roots[rootIndex];
+            var (nearestNode, nearestHeight) = roots[nearestIndex];
+            firstChildIndex -= 2;
+            _nodes[firstChildIndex] = node;
+            _nodes[firstChildIndex + 1] = nearestNode;
+            var boundingBox = node.BoundingBox.Union(nearestNode.BoundingBox);
+            roots[rootIndex] = (
+                (boundingBox, boundingBox.ComputeSurfaceArea(), firstChildIndex, -1),
+                1 + Math.Max(height, nearestHeight));
+            roots[nearestIndex] = roots[^1];
+            roots.RemoveAt(roots.Count - 1);
+            rootIndex = Math.Min(rootIndex, roots.Count - 1);
+            nearestIndex = FindNearest(rootIndex);
+        }
+        (_nodes[0], _height) = roots[0];
 
-            var firstChildIndex = nextNodeIndex;
-            var secondChildIndex = firstChildIndex + 1;
-            nextNodeIndex += 2;
-            var orderMiddle = (orderStart + orderEnd) / 2;
-            Build(firstChildIndex, orderStart, orderMiddle);
-            Build(secondChildIndex, orderMiddle, orderEnd);
-            _firstChildIndices[nodeIndex] = firstChildIndex;
-            _prismIndices[nodeIndex] = -1;
-
-            var vertexCount = 0;
-            for (var orderIndex = orderStart; orderIndex < orderEnd; orderIndex++)
+        // Finds the root that minimizes the combined bounding box's surface area.
+        int FindNearest(int rootIndex)
+        {
+            var boundingBox = roots[rootIndex].Node.BoundingBox;
+            var leastSurfaceArea = double.PositiveInfinity;
+            var nearestIndex = -1;
+            for (var otherIndex = 0; otherIndex < roots.Count; otherIndex++)
             {
-                var footprint = prisms[prismOrder[orderIndex]].Footprint.Vertices;
-                footprint.CopyTo(vertexBuffer, vertexCount);
-                vertexCount += footprint.Length;
+                if (otherIndex == rootIndex)
+                    continue;
+
+                var surfaceArea = boundingBox
+                    .Union(roots[otherIndex].Node.BoundingBox)
+                    .ComputeSurfaceArea();
+                if (surfaceArea < leastSurfaceArea)
+                    (leastSurfaceArea, nearestIndex) = (surfaceArea, otherIndex);
             }
-            var nodeVertices = vertexBuffer.AsSpan(0, vertexCount);
-            // Shuffles vertices for Welzl's expected linear-time complexity.
-            random.Shuffle(nodeVertices);
-            var circle = Circle2d.CreateMinEnclosing(nodeVertices);
-            var firstChild = _boundingCylinders[firstChildIndex];
-            var secondChild = _boundingCylinders[secondChildIndex];
-            _boundingCylinders[nodeIndex] = new(
-                circle with { Radius = circle.Radius + RadiusEpsilon },
-                Math.Min(firstChild.MinZ, secondChild.MinZ),
-                Math.Max(firstChild.MaxZ, secondChild.MaxZ));
+            return nearestIndex;
         }
     }
 
@@ -214,33 +183,36 @@ public sealed class CompoundShape
         IReadOnlySet<int>? ignoredPrismIndices = null,
         IReadOnlySet<int>? ignoredOtherPrismIndices = null)
     {
-        if (_boundingCylinders.Length == 0 || other._boundingCylinders.Length == 0)
+        if (Prisms.IsEmpty || other.Prisms.IsEmpty)
             return;
 
         var relativePose = pose.InverseTransformPose(otherPose);
 
+        // Each split adds one pending pair and descends one level in either tree.
         Span<(int NodeIndex, int OtherNodeIndex)> stack
-            = stackalloc (int, int)[StackCapacity];
+            = stackalloc (int, int)[_height + other._height + 1];
         var stackCount = 0;
         stack[stackCount++] = (0, 0);
         while (stackCount > 0)
         {
             var (nodeIndex, otherNodeIndex) = stack[--stackCount];
-            ref readonly var boundingCylinder = ref _boundingCylinders[nodeIndex];
-            ref readonly var otherBoundingCylinder
-                = ref other._boundingCylinders[otherNodeIndex];
-            if (!boundingCylinder.Intersects(
-                in otherBoundingCylinder,
+            ref readonly var node = ref _nodes[nodeIndex];
+            ref readonly var otherNode = ref other._nodes[otherNodeIndex];
+            if (!node.BoundingBox.Intersects(
+                in otherNode.BoundingBox,
                 in relativePose))
                 continue;
 
-            var firstChildIndex = _firstChildIndices[nodeIndex];
-            var otherFirstChildIndex = other._firstChildIndices[otherNodeIndex];
+            var firstChildIndex = node.FirstChildIndex;
+            var otherFirstChildIndex = otherNode.FirstChildIndex;
             if (firstChildIndex < 0 && otherFirstChildIndex < 0)
             {
-                var prismIndex = _prismIndices[nodeIndex];
-                var otherPrismIndex = other._prismIndices[otherNodeIndex];
-                if (!(ignoredOtherPrismIndices?.Contains(otherPrismIndex) == true
+                var prismIndex = node.PrismIndex;
+                var otherPrismIndex = otherNode.PrismIndex;
+                // Skip pairs where both prisms are already marked as intersecting.
+                if (!(collidingPrismIndices.Contains(prismIndex)
+                        && otherCollidingPrismIndices.Contains(otherPrismIndex))
+                    && !(ignoredOtherPrismIndices?.Contains(otherPrismIndex) == true
                         && ignoredPrismIndices?.Contains(prismIndex) == true)
                     && Prisms[prismIndex].Footprint.Intersects(
                         other.Prisms[otherPrismIndex].Footprint,
@@ -252,11 +224,8 @@ public sealed class CompoundShape
                 continue;
             }
 
-            // Splits the larger non-leaf node.
-            if (otherFirstChildIndex < 0
-                || firstChildIndex >= 0
-                    && boundingCylinder.Footprint.Radius
-                        >= otherBoundingCylinder.Footprint.Radius)
+            // Descend into the node with the larger bounding box surface area.
+            if (node.SurfaceArea >= otherNode.SurfaceArea)
             {
                 stack[stackCount++] = (firstChildIndex + 1, otherNodeIndex);
                 stack[stackCount++] = (firstChildIndex, otherNodeIndex);

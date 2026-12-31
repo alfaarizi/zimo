@@ -4,8 +4,8 @@ using Zimo.Core.Geometry;
 namespace Zimo.UI.Collisions;
 
 /// <summary>
-/// Represents the convex prisms and bounding cylinders displayed for a collider.
+/// Represents the convex prisms and bounding boxes displayed for a collider.
 /// </summary>
 public sealed record ColliderShapes(
     ImmutableArray<ConvexPrism3d> Prisms,
-    ImmutableArray<Cylinder3d> BoundingCylinders);
+    ImmutableArray<Aabb3d> BoundingBoxes);

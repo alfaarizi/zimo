@@ -141,15 +141,36 @@ public sealed class CompoundShapeTests
     }
 
     [Fact]
-    public void BoundingCircle_IsTheMinimumEnclosingCircle()
+    public void BoundingBoxes_Root_IsTheSmallestAroundAllPrisms()
     {
         var shape = new CompoundShape(CreatePrisms(new Random(Seed)));
         Point2d[] vertices
             = [.. shape.Prisms.SelectMany(prism => prism.Footprint.Vertices)];
 
-        var expected = Circle2d.CreateMinEnclosing(vertices);
+        var (min, max) = shape.BoundingBoxes[0];
 
-        Assert.Equal(expected.Radius, shape.BoundingCircle.Radius, 1e-6);
+        Assert.Equal(vertices.Min(vertex => vertex.X), min.X);
+        Assert.Equal(vertices.Min(vertex => vertex.Y), min.Y);
+        Assert.Equal(shape.Prisms.Min(prism => prism.MinZ), min.Z);
+        Assert.Equal(vertices.Max(vertex => vertex.X), max.X);
+        Assert.Equal(vertices.Max(vertex => vertex.Y), max.Y);
+        Assert.Equal(shape.Prisms.Max(prism => prism.MaxZ), max.Z);
+    }
+
+    // Fewer checks pass the box around the near two than one with the far one.
+    [Fact]
+    public void BoundingBoxes_TwoPrismsNearAndOneFar_JoinsTheNearFirst()
+    {
+        var shape = new CompoundShape(
+            [CreateCube(0), CreateCube(20), CreateCube(2)]);
+
+        // The root's children come after it.
+        var widths = shape.BoundingBoxes[1..3].Select(box => box.Max.X - box.Min.X);
+
+        Assert.Equal([1, 3], widths.Order());
+
+        static ConvexPrism3d CreateCube(double x)
+            => new(new([new(x, 0), new(x + 1, 0), new(x + 1, 1), new(x, 1)]), 0, 1);
     }
 
     private static ImmutableArray<ConvexPrism3d> CreatePrisms(Random random)

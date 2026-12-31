@@ -12,12 +12,12 @@ internal static class SceneExtensions
     // Green, the usual collider color in Unreal and Isaac Sim.
     private const uint ColliderColor = 0x5cc98a;
 
-    // A collider groups the prisms that collide and the circles that collision
+    // A collider groups the prisms that collide and the boxes that collision
     // checks test first.
     private static readonly (string Path, ModelDisplayMode Display)[] ColliderParts =
     [
         (PrismsPath, ModelDisplayMode.Prisms),
-        ("collider/bounding_circles", ModelDisplayMode.BoundingCircles)
+        ("collider/bounding_boxes", ModelDisplayMode.BoundingBoxes)
     ];
 
     /// <summary>

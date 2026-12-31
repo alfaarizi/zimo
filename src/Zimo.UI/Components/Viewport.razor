@@ -275,7 +275,7 @@
     /// <summary>
     /// Sets the collider of the model at <paramref name="url"/> from the prisms
     /// that its mesh decomposed into off the UI thread, and returns the prisms
-    /// with their bounding cylinders as JSON.
+    /// with their bounding boxes as JSON.
     /// </summary>
     /// <remarks>
     /// The <paramref name="serializedPrisms"/> are as
@@ -294,7 +294,7 @@
         Scene.ApplyRules();
         await SceneChanged.InvokeAsync();
         return JsonSerializer.Serialize(
-            new ColliderShapes(collider.Prisms, collider.BoundingCylinders),
+            new ColliderShapes(collider.Prisms, collider.BoundingBoxes),
             AppJsonContext.Default.ColliderShapes);
     }
 

@@ -12,8 +12,7 @@ public enum ModelDisplayMode
     Prisms = 1,
 
     /// <summary>
-    /// The circles of the collider's tree, each the minimum enclosing circle of
-    /// a node's prisms.
+    /// The boxes of the collider's tree, each the smallest around a node's prisms.
     /// </summary>
-    BoundingCircles = 2
+    BoundingBoxes = 2
 }

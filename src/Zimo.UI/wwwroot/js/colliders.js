@@ -7,18 +7,15 @@ import * as THREE from '../lib/three/three.js';
  */
 export const COLLIDER_VERSION = 6;
 
-// Segments per circle, so that a 20 m bounding circle stays round.
-const CIRCLE_SEGMENT_COUNT = 64;
-
-// The bounding cylinders' circles are fainter than the prisms' edges.
-const BOUNDING_CIRCLE_OPACITY = 0.25;
+// The bounding boxes are fainter than the prisms' edges.
+const BOUNDING_BOX_OPACITY = 0.25;
 
 // Each display's edge material.
 const EDGE_MATERIAL_OPTIONS = {
     Prisms: { toneMapped: false },
-    BoundingCircles: {
+    BoundingBoxes: {
         transparent: true,
-        opacity: BOUNDING_CIRCLE_OPACITY,
+        opacity: BOUNDING_BOX_OPACITY,
         toneMapped: false
     }
 };
@@ -88,22 +85,6 @@ function createGeometry(positions) {
         'position', new THREE.Float32BufferAttribute(positions, 3));
 }
 
-function pushCircle(segments, { center, radius }, z) {
-    let previousX = center.x + radius;
-    let previousY = center.y;
-    for (
-        let segmentIndex = 1;
-        segmentIndex <= CIRCLE_SEGMENT_COUNT;
-        segmentIndex++) {
-        const angle = 2 * Math.PI * segmentIndex / CIRCLE_SEGMENT_COUNT;
-        const x = center.x + radius * Math.cos(angle);
-        const y = center.y + radius * Math.sin(angle);
-        segments.push(previousX, previousY, z, x, y, z);
-        previousX = x;
-        previousY = y;
-    }
-}
-
 // Its edges, and its faces unless facePositions is null.
 function pushPrism(
     edgePositions,
@@ -139,12 +120,11 @@ function pushPrism(
 /**
  * Draws a part of a collider, its shapes parsed from .NET's ColliderShapes
  * JSON, in materials of its own. The Prisms display draws the prisms, and the
- * BoundingCircles display its bounding cylinders as circles at their tops.
- * Lines keep their exact colors, not tone mapped, the same as box lines.
+ * BoundingBoxes display its bounding boxes. Lines keep their exact colors, not
+ * tone mapped, the same as box lines.
  */
 export function createColliderPart(shapes, display) {
-    // All its prisms' edges, or its bounding cylinders' circles at their tops,
-    // built once.
+    // All its prisms' edges, or its bounding boxes', built once.
     function getGeometry() {
         let geometriesByDisplay = geometriesByShapes.get(shapes);
         if (!geometriesByDisplay)
@@ -158,8 +138,19 @@ export function createColliderPart(shapes, display) {
             for (const prism of shapes.prisms)
                 pushPrism(segments, null, prism);
         } else {
-            for (const { footprint, maxZ } of shapes.boundingCylinders)
-                pushCircle(segments, footprint, maxZ);
+            for (const { min, max } of shapes.boundingBoxes)
+                pushPrism(segments, null, {
+                    footprint: {
+                        vertices: [
+                            min,
+                            { x: max.x, y: min.y },
+                            max,
+                            { x: min.x, y: max.y }
+                        ]
+                    },
+                    minZ: min.z,
+                    maxZ: max.z
+                });
         }
         geometry = createGeometry(segments);
         geometriesByDisplay.set(display, geometry);
