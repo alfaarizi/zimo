@@ -46,8 +46,8 @@ public static class ConvexPrismDecomposer
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cellSize);
         ArgumentOutOfRangeException.ThrowIfNegative(tolerance);
         var solid = HeightField.CreateFromMesh(mesh, cellSize, minHeight);
-        var region = solid.Dilate(tolerance / cellSize);
-        return Merge(solid, region, Split(solid));
+        var dilatedSolid = solid.Dilate(tolerance / cellSize);
+        return Merge(solid, dilatedSolid, Split(solid));
 
         // Splits the occupied bounds until each prism covers only
         // solid voxel centers.
@@ -65,41 +65,42 @@ public static class ConvexPrismDecomposer
                 {
                     // Combine identical spans along X, then extend matching runs
                     // along Y.
-                    var countX = solid.CountRunAlongX(columnIndex, span);
-                    if (countX == 0
-                        || solid.CountRunAlongX(columnIndex - grid.CellCountX, span)
-                            == countX)
+                    var cellCountX = solid.CountColumnsAlongX(columnIndex, span);
+                    if (cellCountX == 0
+                        || solid.CountColumnsAlongX(
+                            columnIndex - grid.CellCountX,
+                            span) == cellCountX)
                         continue;
 
-                    var countY = 1;
-                    while (solid.CountRunAlongX(
-                        columnIndex + countY * grid.CellCountX,
-                        span) == countX)
-                        countY++;
+                    var cellCountY = 1;
+                    while (solid.CountColumnsAlongX(
+                        columnIndex + cellCountY * grid.CellCountX,
+                        span) == cellCountX)
+                        cellCountY++;
                     var (cellX, cellY) = grid.GetColumn(columnIndex);
                     solidBoxes[solidBoxCount++] = new(
                         cellX,
-                        cellX + countX,
+                        cellX + cellCountX,
                         cellY,
-                        cellY + countY,
+                        cellY + cellCountY,
                         span.CellZStart,
                         span.CellZEnd);
                 }
 
             List<VoxelPrism> splitLeaves = [];
-            Stack<(VoxelBounds Bounds, int BoxStart)> pendingBounds = new();
+            Stack<(VoxelBounds Bounds, int FirstBoxIndex)> pendingBounds = new();
             pendingBounds.Push((
                 new(0, grid.CellCountX, 0, grid.CellCountY, 0, grid.CellCountZ),
                 0));
             while (pendingBounds.TryPop(out var pending))
             {
-                var (bounds, boxStart) = pending;
-                var boxEnd = solidBoxCount;
-                if (boxStart == boxEnd)
+                var (bounds, firstBoxIndex) = pending;
+                var endBoxIndex = solidBoxCount;
+                if (firstBoxIndex == endBoxIndex)
                     continue;
 
                 var occupiedBounds = bins.FillBins(
-                    solidBoxes.AsSpan(boxStart..boxEnd),
+                    solidBoxes.AsSpan(firstBoxIndex..endBoxIndex),
                     bounds);
                 var footprint = ConvexPolygon2d.ComputeEnclosingVertices(
                     bins.GetOutlineCorners(occupiedBounds));
@@ -109,7 +110,7 @@ public static class ConvexPrismDecomposer
                 {
                     splitLeaves.Add(
                         VoxelPrism.Create(grid, footprint, occupiedBounds));
-                    solidBoxCount = boxStart;
+                    solidBoxCount = firstBoxIndex;
                     continue;
                 }
 
@@ -119,11 +120,16 @@ public static class ConvexPrismDecomposer
 
                 // Partition the boxes in one pass. Write upper boxes in place,
                 // append lower boxes, then move them directly after the upper boxes.
-                if (solidBoxes.Length < 2 * boxEnd - boxStart)
-                    Array.Resize(ref solidBoxes, 2 * (2 * boxEnd - boxStart));
-                var upperBoxEnd = boxStart;
-                var lowerBoxEnd = boxEnd;
-                for (var boxIndex = boxStart; boxIndex < boxEnd; boxIndex++)
+                if (solidBoxes.Length < 2 * endBoxIndex - firstBoxIndex)
+                    Array.Resize(
+                        ref solidBoxes,
+                        2 * (2 * endBoxIndex - firstBoxIndex));
+                var endUpperBoxIndex = firstBoxIndex;
+                var endLowerBoxIndex = endBoxIndex;
+                for (
+                    var boxIndex = firstBoxIndex;
+                    boxIndex < endBoxIndex;
+                    boxIndex++)
                 {
                     var box = solidBoxes[boxIndex];
                     var (start, end) = box[splitAxis];
@@ -131,24 +137,24 @@ public static class ConvexPrismDecomposer
                         ? box.Split(splitAxis, splitIndex)
                         : (box, box);
                     if (start < splitIndex)
-                        solidBoxes[lowerBoxEnd++] = lowerBox;
+                        solidBoxes[endLowerBoxIndex++] = lowerBox;
                     if (end > splitIndex)
-                        solidBoxes[upperBoxEnd++] = upperBox;
+                        solidBoxes[endUpperBoxIndex++] = upperBox;
                 }
-                solidBoxes.AsSpan(boxEnd..lowerBoxEnd)
-                    .CopyTo(solidBoxes.AsSpan(upperBoxEnd));
-                solidBoxCount = upperBoxEnd + lowerBoxEnd - boxEnd;
-                pendingBounds.Push((upperBounds, boxStart));
-                pendingBounds.Push((lowerBounds, upperBoxEnd));
+                solidBoxes.AsSpan(endBoxIndex..endLowerBoxIndex)
+                    .CopyTo(solidBoxes.AsSpan(endUpperBoxIndex));
+                solidBoxCount = endUpperBoxIndex + endLowerBoxIndex - endBoxIndex;
+                pendingBounds.Push((upperBounds, firstBoxIndex));
+                pendingBounds.Push((lowerBounds, endUpperBoxIndex));
             }
             return splitLeaves;
         }
 
         // Merges adjacent prisms in order of increasing added volume,
-        // keeping covered cell centers within the tolerance region.
+        // keeping covered cell centers within the dilated solid.
         static ImmutableArray<ConvexPrism3d> Merge(
             HeightField solid,
-            HeightField region,
+            HeightField dilatedSolid,
             List<VoxelPrism> splitLeaves)
         {
             var grid = solid.Grid;
@@ -195,7 +201,7 @@ public static class ConvexPrismDecomposer
                     continue;
                 }
 
-                if (!region.ContainsPrism(
+                if (!dilatedSolid.ContainsPrism(
                     mergedPrism.Footprint,
                     mergedPrism.CellZRange))
                     continue;
@@ -300,29 +306,29 @@ public static class ConvexPrismDecomposer
                         // candidates on the third axis.
                         var thirdAxisRange
                             = leafRanges[3 * leafIndex + (int)thirdAxis];
-                        var acrossLeafIndices
+                        var oppositeLeafIndices
                             = isStart ? endingLeafIndices : startingLeafIndices;
                         var keptCount = 0;
-                        foreach (var acrossLeafIndex
-                            in CollectionsMarshal.AsSpan(acrossLeafIndices))
+                        foreach (var oppositeLeafIndex
+                            in CollectionsMarshal.AsSpan(oppositeLeafIndices))
                         {
-                            if (leafRanges[3 * acrossLeafIndex + (int)sweepAxis].End
-                                <= sweepStart)
+                            if (leafRanges[3 * oppositeLeafIndex + (int)sweepAxis]
+                                .End <= sweepStart)
                                 continue;
 
-                            acrossLeafIndices[keptCount++] = acrossLeafIndex;
-                            var acrossThirdAxisRange
-                                = leafRanges[3 * acrossLeafIndex + (int)thirdAxis];
-                            if (acrossThirdAxisRange.Start < thirdAxisRange.End
-                                && thirdAxisRange.Start < acrossThirdAxisRange.End)
+                            oppositeLeafIndices[keptCount++] = oppositeLeafIndex;
+                            var oppositeThirdAxisRange
+                                = leafRanges[3 * oppositeLeafIndex + (int)thirdAxis];
+                            if (oppositeThirdAxisRange.Start < thirdAxisRange.End
+                                && thirdAxisRange.Start < oppositeThirdAxisRange.End)
                             {
                                 neighborIndicesByPrism[leafIndex]
-                                    .Add(acrossLeafIndex);
-                                neighborIndicesByPrism[acrossLeafIndex]
+                                    .Add(oppositeLeafIndex);
+                                neighborIndicesByPrism[oppositeLeafIndex]
                                     .Add(leafIndex);
                             }
                         }
-                        CollectionsMarshal.SetCount(acrossLeafIndices, keptCount);
+                        CollectionsMarshal.SetCount(oppositeLeafIndices, keptCount);
                         (isStart ? startingLeafIndices : endingLeafIndices)
                             .Add(leafIndex);
                     }
@@ -411,16 +417,16 @@ file sealed record VoxelPrism(
     public long EstimateAddedVolume(VoxelPrism other)
     {
         var (bounds, otherBounds) = (Bounds, other.Bounds);
-        var sharedCountX = Math.Min(bounds.CellXEnd, otherBounds.CellXEnd)
+        var sharedCellCountX = Math.Min(bounds.CellXEnd, otherBounds.CellXEnd)
             - Math.Max(bounds.CellXStart, otherBounds.CellXStart);
-        var sharedCountY = Math.Min(bounds.CellYEnd, otherBounds.CellYEnd)
+        var sharedCellCountY = Math.Min(bounds.CellYEnd, otherBounds.CellYEnd)
             - Math.Max(bounds.CellYStart, otherBounds.CellYStart);
-        var leastColumnCount = Math.Max(
+        var minColumnCount = Math.Max(
             Math.Max(ColumnCount, other.ColumnCount),
             ColumnCount + other.ColumnCount
-                - Math.Max(sharedCountX, 0) * Math.Max(sharedCountY, 0));
+                - Math.Max(sharedCellCountX, 0) * Math.Max(sharedCellCountY, 0));
         var (_, _, _, _, cellZStart, cellZEnd) = bounds.Union(otherBounds);
-        return (long)leastColumnCount * (cellZEnd - cellZStart)
+        return (long)minColumnCount * (cellZEnd - cellZStart)
             - Volume - other.Volume;
     }
 
@@ -442,8 +448,8 @@ file sealed class SplitBins
 {
     private readonly Bin[][] _startBinsByAxis;
     private readonly Bin[][] _endBinsByAxis;
-    private readonly double[] _lowerExcess;
-    private readonly double[] _upperExcess;
+    private readonly double[] _lowerEmptyVolumes;
+    private readonly double[] _upperEmptyVolumes;
     private readonly List<Point2d> _outlineCorners = [];
 
     public SplitBins(VoxelGrid grid)
@@ -453,8 +459,8 @@ file sealed class SplitBins
         var longestAxisCount = Math.Max(
             grid.CellCountZ,
             Math.Max(grid.CellCountX, grid.CellCountY));
-        _lowerExcess = new double[longestAxisCount];
-        _upperExcess = new double[longestAxisCount];
+        _lowerEmptyVolumes = new double[longestAxisCount];
+        _upperEmptyVolumes = new double[longestAxisCount];
 
         Bin[][] CreateBins()
             =>
@@ -477,12 +483,12 @@ file sealed class SplitBins
 
         foreach (var (xStart, xEnd, yStart, yEnd, zStart, zEnd) in boxes)
         {
-            var countX = xEnd - xStart;
-            var countY = yEnd - yStart;
-            var countZ = zEnd - zStart;
-            Bin sliceX = new(countY * countZ, yStart, yEnd, zStart, zEnd);
-            Bin sliceY = new(countX * countZ, xStart, xEnd, zStart, zEnd);
-            Bin sliceZ = new(countX * countY, xStart, xEnd, yStart, yEnd);
+            var cellCountX = xEnd - xStart;
+            var cellCountY = yEnd - yStart;
+            var cellCountZ = zEnd - zStart;
+            Bin sliceX = new(cellCountY * cellCountZ, yStart, yEnd, zStart, zEnd);
+            Bin sliceY = new(cellCountX * cellCountZ, xStart, xEnd, zStart, zEnd);
+            Bin sliceZ = new(cellCountX * cellCountY, xStart, xEnd, yStart, yEnd);
             _startBinsByAxis[(int)Axis3d.X][xStart].Add(sliceX);
             _startBinsByAxis[(int)Axis3d.Y][yStart].Add(sliceY);
             _startBinsByAxis[(int)Axis3d.Z][zStart].Add(sliceZ);
@@ -536,8 +542,8 @@ file sealed class SplitBins
             var endBin = x > bounds.CellXStart
                 ? _endBinsByAxis[(int)Axis3d.X][x - 1]
                 : Bin.Empty;
-            var lowestY = Math.Min(startBin.FirstStart, endBin.FirstStart);
-            var highestY = Math.Max(startBin.FirstEnd, endBin.FirstEnd);
+            var lowestY = Math.Min(startBin.FirstAxisStart, endBin.FirstAxisStart);
+            var highestY = Math.Max(startBin.FirstAxisEnd, endBin.FirstAxisEnd);
             if (lowestY > highestY)
                 continue;
 
@@ -552,7 +558,7 @@ file sealed class SplitBins
     // or end need testing. Ties favor Z, then Y, then X.
     public (Axis3d Axis, int SplitIndex) FindBestSplit(VoxelBounds bounds)
     {
-        var leastExcess = double.MaxValue;
+        var minEmptyVolume = double.MaxValue;
         var bestAxis = Axis3d.Z;
         var bestSplitIndex = 0;
         ReadOnlySpan<Axis3d> axes = [Axis3d.Z, Axis3d.Y, Axis3d.X];
@@ -564,28 +570,29 @@ file sealed class SplitBins
 
             var startBins = _startBinsByAxis[(int)axis].AsSpan(start..end);
             var endBins = _endBinsByAxis[(int)axis].AsSpan(start..end);
-            ComputeExcess(startBins, _lowerExcess, isReversed: false);
-            ComputeExcess(endBins, _upperExcess, isReversed: true);
+            ComputeEmptyVolumes(startBins, _lowerEmptyVolumes, isReversed: false);
+            ComputeEmptyVolumes(endBins, _upperEmptyVolumes, isReversed: true);
             for (var splitOffset = 1; splitOffset < end - start; splitOffset++)
             {
                 if (!startBins[splitOffset].HasBoxes
                     && !endBins[splitOffset - 1].HasBoxes)
                     continue;
 
-                var excess
-                    = _lowerExcess[splitOffset - 1] + _upperExcess[splitOffset];
-                if (excess < leastExcess)
-                    (leastExcess, bestAxis, bestSplitIndex)
-                        = (excess, axis, start + splitOffset);
+                var emptyVolume
+                    = _lowerEmptyVolumes[splitOffset - 1]
+                        + _upperEmptyVolumes[splitOffset];
+                if (emptyVolume < minEmptyVolume)
+                    (minEmptyVolume, bestAxis, bestSplitIndex)
+                        = (emptyVolume, axis, start + splitOffset);
             }
         }
         return (bestAxis, bestSplitIndex);
 
         // Counts the empty voxels in the bounding box of each prefix or suffix
         // of bins.
-        static void ComputeExcess(
+        static void ComputeEmptyVolumes(
             ReadOnlySpan<Bin> bins,
-            Span<double> excess,
+            Span<double> emptyVolumes,
             bool isReversed)
         {
             var minBinIndex = int.MaxValue;
@@ -601,11 +608,11 @@ file sealed class SplitBins
                     maxBinIndex = Math.Max(maxBinIndex, binIndex);
                     totalBin.Add(bin);
                 }
-                excess[binIndex] = totalBin.VoxelCount == 0
+                emptyVolumes[binIndex] = totalBin.VoxelCount == 0
                     ? 0
                     : (maxBinIndex - minBinIndex + 1.0)
-                        * (totalBin.FirstEnd - totalBin.FirstStart)
-                        * (totalBin.SecondEnd - totalBin.SecondStart)
+                        * (totalBin.FirstAxisEnd - totalBin.FirstAxisStart)
+                        * (totalBin.SecondAxisEnd - totalBin.SecondAxisStart)
                         - totalBin.VoxelCount;
             }
         }
@@ -616,24 +623,24 @@ file sealed class SplitBins
     // X, Y, Z order.
     private record struct Bin(
         long VoxelCount,
-        int FirstStart,
-        int FirstEnd,
-        int SecondStart,
-        int SecondEnd)
+        int FirstAxisStart,
+        int FirstAxisEnd,
+        int SecondAxisStart,
+        int SecondAxisEnd)
     {
         public static Bin Empty
             => new(0, int.MaxValue, int.MinValue, int.MaxValue, int.MinValue);
 
         public bool HasBoxes
-            => FirstStart < FirstEnd;
+            => FirstAxisStart < FirstAxisEnd;
 
         public void Add(in Bin other)
         {
             VoxelCount += other.VoxelCount;
-            FirstStart = Math.Min(FirstStart, other.FirstStart);
-            FirstEnd = Math.Max(FirstEnd, other.FirstEnd);
-            SecondStart = Math.Min(SecondStart, other.SecondStart);
-            SecondEnd = Math.Max(SecondEnd, other.SecondEnd);
+            FirstAxisStart = Math.Min(FirstAxisStart, other.FirstAxisStart);
+            FirstAxisEnd = Math.Max(FirstAxisEnd, other.FirstAxisEnd);
+            SecondAxisStart = Math.Min(SecondAxisStart, other.SecondAxisStart);
+            SecondAxisEnd = Math.Max(SecondAxisEnd, other.SecondAxisEnd);
         }
     }
 }

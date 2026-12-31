@@ -51,7 +51,7 @@ internal sealed class HeightField
     /// or returns 0 unless the column is the first of them.
     /// </summary>
     /// <remarks>The grid's empty border ends each row.</remarks>
-    public int CountRunAlongX(int columnIndex, HeightFieldSpan span)
+    public int CountColumnsAlongX(int columnIndex, HeightFieldSpan span)
     {
         var columnCount = 0;
         if (!GetSpans(columnIndex - 1).Contains(span))
@@ -334,7 +334,7 @@ internal sealed class HeightField
         // Precomputes horizontal offsets and their corresponding vertical dilation.
         var maxCellOffset = (int)(radius + RadiusTolerance);
         var squaredRadius = radius * radius + RadiusTolerance;
-        List<(Point2i Offset, int CellZWidening)> diskOffsets = [];
+        List<(Point2i Offset, int InflationCellCount)> diskOffsets = [];
         for (var offsetY = -maxCellOffset; offsetY <= maxCellOffset; offsetY++)
             for (var offsetX = -maxCellOffset; offsetX <= maxCellOffset; offsetX++)
             {
@@ -355,7 +355,7 @@ internal sealed class HeightField
                 if (spans.IsEmpty)
                     continue;
 
-                foreach (var ((offsetX, offsetY), cellZWidening)
+                foreach (var ((offsetX, offsetY), inflationCellCount)
                     in CollectionsMarshal.AsSpan(diskOffsets))
                 {
                     var neighborCellX = cellX + offsetX;
@@ -369,7 +369,7 @@ internal sealed class HeightField
                     foreach (var span in spans)
                         dilatedSpans.AddSpan(
                             neighborColumnIndex,
-                            span.Inflate(cellZWidening, Grid.CellCountZ));
+                            span.Inflate(inflationCellCount, Grid.CellCountZ));
                 }
             }
         return dilatedSpans.ToHeightField();
@@ -396,12 +396,12 @@ internal sealed class HeightField
             while (spanIndex >= 0
                 && spans[spanIndex].Span.CellZStart <= span.CellZEnd)
             {
-                var (addedSpan, nextSpanIndex) = spans[spanIndex];
-                if (addedSpan.CellZEnd < span.CellZStart)
+                var (currentSpan, nextSpanIndex) = spans[spanIndex];
+                if (currentSpan.CellZEnd < span.CellZStart)
                     previousSpanIndex = spanIndex;
                 else
                 {
-                    span = span.Union(addedSpan);
+                    span = span.Union(currentSpan);
                     if (mergedSpanIndex < 0)
                         mergedSpanIndex = spanIndex;
                     else

@@ -86,7 +86,7 @@ public sealed class CompoundShape
         int FindNearest(int rootIndex)
         {
             var boundingBox = roots[rootIndex].Node.BoundingBox;
-            var leastSurfaceArea = double.PositiveInfinity;
+            var minSurfaceArea = double.PositiveInfinity;
             var nearestIndex = -1;
             for (var otherIndex = 0; otherIndex < roots.Count; otherIndex++)
             {
@@ -96,8 +96,8 @@ public sealed class CompoundShape
                 var surfaceArea = boundingBox
                     .Union(roots[otherIndex].Node.BoundingBox)
                     .ComputeSurfaceArea();
-                if (surfaceArea < leastSurfaceArea)
-                    (leastSurfaceArea, nearestIndex) = (surfaceArea, otherIndex);
+                if (surfaceArea < minSurfaceArea)
+                    (minSurfaceArea, nearestIndex) = (surfaceArea, otherIndex);
             }
             return nearestIndex;
         }
@@ -171,7 +171,7 @@ public sealed class CompoundShape
     /// <see langword="null"/> if none do.
     /// </returns>
     /// <remarks>Touching counts as intersection.</remarks>
-    public (BitArray PrismIndices, BitArray OtherPrismIndices)? FindIntersections(
+    public (BitArray PrismBits, BitArray OtherPrismBits)? FindIntersectingPrisms(
         Pose2d pose,
         CompoundShape other,
         Pose2d otherPose,
@@ -181,7 +181,7 @@ public sealed class CompoundShape
         if (Prisms.IsEmpty || other.Prisms.IsEmpty)
             return null;
 
-        (BitArray PrismIndices, BitArray OtherPrismIndices)? intersections = null;
+        (BitArray PrismBits, BitArray OtherPrismBits)? intersectingPrisms = null;
         var relativePose = pose.InverseTransformPose(otherPose);
 
         // Each split adds one pending pair and descends one level in either tree.
@@ -206,19 +206,19 @@ public sealed class CompoundShape
                 var prismIndex = node.PrismIndex;
                 var otherPrismIndex = otherNode.PrismIndex;
                 // Skip pairs where both prisms are already marked as intersecting.
-                if (!(intersections is { } found
-                        && found.PrismIndices[prismIndex]
-                        && found.OtherPrismIndices[otherPrismIndex])
+                if (!(intersectingPrisms is { } found
+                        && found.PrismBits[prismIndex]
+                        && found.OtherPrismBits[otherPrismIndex])
                     && !(ignoredOtherPrismIndices?.Contains(otherPrismIndex) == true
                         && ignoredPrismIndices?.Contains(prismIndex) == true)
                     && Prisms[prismIndex].Footprint.Intersects(
                         other.Prisms[otherPrismIndex].Footprint,
                         relativePose))
                 {
-                    var (prismIndices, otherPrismIndices) = intersections
+                    var (prismBits, otherPrismBits) = intersectingPrisms
                         ??= (new(Prisms.Length), new(other.Prisms.Length));
-                    prismIndices[prismIndex] = true;
-                    otherPrismIndices[otherPrismIndex] = true;
+                    prismBits[prismIndex] = true;
+                    otherPrismBits[otherPrismIndex] = true;
                 }
                 continue;
             }
@@ -235,6 +235,6 @@ public sealed class CompoundShape
                 stack[stackCount++] = (nodeIndex, otherFirstChildIndex);
             }
         }
-        return intersections;
+        return intersectingPrisms;
     }
 }

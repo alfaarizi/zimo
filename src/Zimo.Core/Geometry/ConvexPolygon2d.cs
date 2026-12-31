@@ -112,12 +112,12 @@ public readonly record struct ConvexPolygon2d
         while (hull.Length > MaxVertexCount)
         {
             var removedEdgeIndex = -1;
-            var leastAddedArea = double.MaxValue;
+            var minAddedArea = double.MaxValue;
             for (var edgeIndex = 0; edgeIndex < hull.Length; edgeIndex++)
-                if (edgeRemovals[edgeIndex].AddedArea < leastAddedArea)
+                if (edgeRemovals[edgeIndex].AddedArea < minAddedArea)
                 {
                     removedEdgeIndex = edgeIndex;
-                    leastAddedArea = edgeRemovals[edgeIndex].AddedArea;
+                    minAddedArea = edgeRemovals[edgeIndex].AddedArea;
                 }
 
             // With more than four vertices, at least two adjacent exterior angles

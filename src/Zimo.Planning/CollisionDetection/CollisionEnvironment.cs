@@ -12,13 +12,14 @@ namespace Zimo.Planning.CollisionDetection;
 internal sealed class CollisionEnvironment
 {
     // Objects from the previous collision check.
-    private ImmutableArray<CollisionObject> _lastObjects = [];
+    private ImmutableArray<CollisionObject> _lastCheckedObjects = [];
 
     // Cached contacts between colliding objects.
     private readonly List<Contact> _contacts = [];
 
     // Reused until a contact is added or removed.
-    private CollisionResult _lastResult = new(new Dictionary<string, int[]>());
+    private CollisionResult _lastCollisionResult
+        = new(new Dictionary<string, int[]>());
 
     /// <summary>Finds all intersecting prisms across collision objects.</summary>
     /// <param name="collisionObjects">The objects to check.</param>
@@ -47,31 +48,32 @@ internal sealed class CollisionEnvironment
                 if (otherObjectIndex < objectIndex || !IsChanged(otherObjectIndex))
                     CheckPair(objectIndex, otherObjectIndex);
         }
-        _lastObjects = collisionObjects;
+        _lastCheckedObjects = collisionObjects;
 
         if (changedContactCount == 0)
-            return _lastResult;
+            return _lastCollisionResult;
 
-        var prismIndicesByObject = new BitArray?[collisionObjects.Length];
+        var prismBitsByObject = new BitArray?[collisionObjects.Length];
         foreach (var contact in _contacts)
         {
-            AddPrismIndices(contact.ObjectIndex, contact.PrismIndices);
-            AddPrismIndices(contact.OtherObjectIndex, contact.OtherPrismIndices);
+            AddPrismBits(contact.ObjectIndex, contact.PrismBits);
+            AddPrismBits(contact.OtherObjectIndex, contact.OtherPrismBits);
         }
         Dictionary<string, int[]> collidingPrismIndicesById = [];
         for (
             var objectIndex = 0;
             objectIndex < collisionObjects.Length;
             objectIndex++)
-            if (prismIndicesByObject[objectIndex] is { } prismIndices)
+            if (prismBitsByObject[objectIndex] is { } prismBits)
                 collidingPrismIndicesById.Add(
                     collisionObjects[objectIndex].Id,
-                    ToSortedArray(prismIndices));
-        return _lastResult = new(collidingPrismIndicesById);
+                    ToSortedIndices(prismBits));
+        return _lastCollisionResult = new(collidingPrismIndicesById);
 
         bool IsChanged(int objectIndex)
-            => objectIndex >= Math.Min(_lastObjects.Length, collisionObjects.Length)
-                || _lastObjects[objectIndex] != collisionObjects[objectIndex];
+            => objectIndex
+                    >= Math.Min(_lastCheckedObjects.Length, collisionObjects.Length)
+                || _lastCheckedObjects[objectIndex] != collisionObjects[objectIndex];
 
         void CheckPair(int objectIndex, int otherObjectIndex)
         {
@@ -82,7 +84,7 @@ internal sealed class CollisionEnvironment
                         && groupId == otherObject.FilteredCollisionGroupId
                     || otherObject.CollisionGroupId is { } otherGroupId
                         && otherGroupId == collisionObject.FilteredCollisionGroupId;
-            if (collisionObject.Shape.FindIntersections(
+            if (collisionObject.Shape.FindIntersectingPrisms(
                     collisionObject.Pose,
                     otherObject.Shape,
                     otherObject.Pose,
@@ -90,27 +92,27 @@ internal sealed class CollisionEnvironment
                     areGroupsFiltered
                         ? otherObject.CollisionGroupPrismIndices
                         : null)
-                is not var (prismIndices, otherPrismIndices))
+                is not var (prismBits, otherPrismBits))
                 return;
 
             changedContactCount++;
             _contacts.Add(new(
                 objectIndex,
                 otherObjectIndex,
-                prismIndices,
-                otherPrismIndices));
+                prismBits,
+                otherPrismBits));
         }
 
-        void AddPrismIndices(int objectIndex, BitArray prismIndices)
-            => (prismIndicesByObject[objectIndex] ??= new(prismIndices.Length))
-                .Or(prismIndices);
+        void AddPrismBits(int objectIndex, BitArray prismBits)
+            => (prismBitsByObject[objectIndex] ??= new(prismBits.Length))
+                .Or(prismBits);
 
         // Extract set bits in ascending order, skipping empty words.
-        static int[] ToSortedArray(BitArray prismIndices)
+        static int[] ToSortedIndices(BitArray prismBits)
         {
             const int BitsPerWord = 32;
-            var words = new int[(prismIndices.Length - 1) / BitsPerWord + 1];
-            prismIndices.CopyTo(words, 0);
+            var words = new int[(prismBits.Length - 1) / BitsPerWord + 1];
+            prismBits.CopyTo(words, 0);
             List<int> sortedPrismIndices = [];
             for (var wordIndex = 0; wordIndex < words.Length; wordIndex++)
                 for (var word = words[wordIndex]; word != 0; word &= word - 1)
@@ -125,6 +127,6 @@ internal sealed class CollisionEnvironment
     private sealed record Contact(
         int ObjectIndex,
         int OtherObjectIndex,
-        BitArray PrismIndices,
-        BitArray OtherPrismIndices);
+        BitArray PrismBits,
+        BitArray OtherPrismBits);
 }

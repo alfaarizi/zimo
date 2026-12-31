@@ -17,7 +17,7 @@ public sealed class CompoundShapeTests
     private const double FootprintSize = 1.5;
 
     [Fact]
-    public void FindIntersections_MatchesBruteForce()
+    public void FindIntersectingPrisms_MatchesBruteForce()
     {
         var random = new Random(Seed);
         var shape = new CompoundShape(CreatePrisms(random));
@@ -28,10 +28,11 @@ public sealed class CompoundShapeTests
             var pose = CreatePose(random);
             var otherPose = CreatePose(random);
 
-            var intersections = shape.FindIntersections(pose, other, otherPose);
+            var intersectingPrisms
+                = shape.FindIntersectingPrisms(pose, other, otherPose);
 
-            var expectedIndices = new BitArray(PrismCount);
-            var expectedOtherIndices = new BitArray(PrismCount);
+            var expectedPrismBits = new BitArray(PrismCount);
+            var expectedOtherPrismBits = new BitArray(PrismCount);
             for (var prismIndex = 0; prismIndex < PrismCount; prismIndex++)
                 for (
                     var otherPrismIndex = 0;
@@ -43,20 +44,22 @@ public sealed class CompoundShapeTests
                         other.Prisms[otherPrismIndex],
                         otherPose))
                     {
-                        expectedIndices[prismIndex] = true;
-                        expectedOtherIndices[otherPrismIndex] = true;
+                        expectedPrismBits[prismIndex] = true;
+                        expectedOtherPrismBits[otherPrismIndex] = true;
                     }
-            Assert.Equal(expectedIndices.HasAnySet(), intersections is not null);
-            if (intersections is not var (indices, otherIndices))
+            Assert.Equal(
+                expectedPrismBits.HasAnySet(),
+                intersectingPrisms is not null);
+            if (intersectingPrisms is not var (prismBits, otherPrismBits))
                 continue;
 
-            Assert.Equal(expectedIndices, indices);
-            Assert.Equal(expectedOtherIndices, otherIndices);
+            Assert.Equal(expectedPrismBits, prismBits);
+            Assert.Equal(expectedOtherPrismBits, otherPrismBits);
         }
     }
 
     [Fact]
-    public void FindIntersections_IsSymmetric()
+    public void FindIntersectingPrisms_IsSymmetric()
     {
         var random = new Random(Seed);
         var shape = new CompoundShape(CreatePrisms(random));
@@ -67,16 +70,17 @@ public sealed class CompoundShapeTests
             var pose = CreatePose(random);
             var otherPose = CreatePose(random);
 
-            var intersections = shape.FindIntersections(pose, other, otherPose);
-            var swappedIntersections
-                = other.FindIntersections(otherPose, shape, pose);
+            var intersectingPrisms
+                = shape.FindIntersectingPrisms(pose, other, otherPose);
+            var swappedIntersectingPrisms
+                = other.FindIntersectingPrisms(otherPose, shape, pose);
 
             Assert.Equal(
-                intersections?.PrismIndices,
-                swappedIntersections?.OtherPrismIndices);
+                intersectingPrisms?.PrismBits,
+                swappedIntersectingPrisms?.OtherPrismBits);
             Assert.Equal(
-                intersections?.OtherPrismIndices,
-                swappedIntersections?.PrismIndices);
+                intersectingPrisms?.OtherPrismBits,
+                swappedIntersectingPrisms?.PrismBits);
         }
     }
 
