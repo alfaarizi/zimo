@@ -47,6 +47,20 @@ internal sealed class HeightField
             _firstSpanIndices[columnIndex].._firstSpanIndices[columnIndex + 1]);
 
     /// <summary>
+    /// Counts the consecutive columns along the X-axis that contain the span,
+    /// or returns 0 unless the column is the first of them.
+    /// </summary>
+    /// <remarks>The grid's empty border ends each row.</remarks>
+    public int CountRunAlongX(int columnIndex, HeightFieldSpan span)
+    {
+        var columnCount = 0;
+        if (!GetSpans(columnIndex - 1).Contains(span))
+            while (GetSpans(columnIndex + columnCount).Contains(span))
+                columnCount++;
+        return columnCount;
+    }
+
+    /// <summary>
     /// Tests whether each column with a center inside the index-space footprint
     /// has a span covering <paramref name="cellZRange"/>.
     /// </summary>
@@ -61,12 +75,13 @@ internal sealed class HeightField
             var (cellXStart, cellXEnd) = grid.GetCellXRangeInside(footprint, cellY);
             for (var cellX = cellXStart; cellX < cellXEnd; cellX++)
             {
-                var spans = GetSpans(grid.GetColumnIndex(cellX, cellY));
-                var spanIndex = 0;
-                while (spanIndex < spans.Length
-                    && !spans[spanIndex].Contains(cellZRange))
+                var columnIndex = grid.GetColumnIndex(cellX, cellY);
+                var spanIndex = _firstSpanIndices[columnIndex];
+                var endSpanIndex = _firstSpanIndices[columnIndex + 1];
+                while (spanIndex < endSpanIndex
+                    && !_spans[spanIndex].Contains(cellZRange))
                     spanIndex++;
-                if (spanIndex == spans.Length)
+                if (spanIndex == endSpanIndex)
                     return false;
             }
         }
@@ -340,7 +355,8 @@ internal sealed class HeightField
                 if (spans.IsEmpty)
                     continue;
 
-                foreach (var ((offsetX, offsetY), cellZWidening) in diskOffsets)
+                foreach (var ((offsetX, offsetY), cellZWidening)
+                    in CollectionsMarshal.AsSpan(diskOffsets))
                 {
                     var neighborCellX = cellX + offsetX;
                     var neighborCellY = cellY + offsetY;
@@ -366,44 +382,45 @@ internal sealed class HeightField
     {
         private readonly int[] _headSpanIndices
             = [.. Enumerable.Repeat(-1, grid.ColumnCount)];
-        private readonly List<HeightFieldSpan> _spans = [];
-        private readonly List<int> _nextSpanIndices = [];
+        private readonly List<(HeightFieldSpan Span, int NextSpanIndex)> _spans
+            = [];
 
         // Inserts a span in height order, merging overlapping and adjacent spans.
         // Based on Recast's rcAddSpan.
         public void AddSpan(int columnIndex, HeightFieldSpan span)
         {
+            var spans = CollectionsMarshal.AsSpan(_spans);
             var previousSpanIndex = -1;
             var mergedSpanIndex = -1;
             var spanIndex = _headSpanIndices[columnIndex];
-            while (spanIndex >= 0 && _spans[spanIndex].CellZStart <= span.CellZEnd)
+            while (spanIndex >= 0
+                && spans[spanIndex].Span.CellZStart <= span.CellZEnd)
             {
-                var nextSpanIndex = _nextSpanIndices[spanIndex];
-                if (_spans[spanIndex].CellZEnd < span.CellZStart)
+                var (addedSpan, nextSpanIndex) = spans[spanIndex];
+                if (addedSpan.CellZEnd < span.CellZStart)
                     previousSpanIndex = spanIndex;
                 else
                 {
-                    span = span.Union(_spans[spanIndex]);
+                    span = span.Union(addedSpan);
                     if (mergedSpanIndex < 0)
                         mergedSpanIndex = spanIndex;
                     else
-                        _nextSpanIndices[mergedSpanIndex] = nextSpanIndex;
+                        spans[mergedSpanIndex].NextSpanIndex = nextSpanIndex;
                 }
                 spanIndex = nextSpanIndex;
             }
 
             if (mergedSpanIndex >= 0)
             {
-                _spans[mergedSpanIndex] = span;
+                spans[mergedSpanIndex].Span = span;
                 return;
             }
 
-            _spans.Add(span);
-            _nextSpanIndices.Add(spanIndex);
             if (previousSpanIndex < 0)
-                _headSpanIndices[columnIndex] = _spans.Count - 1;
+                _headSpanIndices[columnIndex] = _spans.Count;
             else
-                _nextSpanIndices[previousSpanIndex] = _spans.Count - 1;
+                spans[previousSpanIndex].NextSpanIndex = _spans.Count;
+            _spans.Add((span, spanIndex));
         }
 
         public HeightField ToHeightField()
@@ -416,8 +433,8 @@ internal sealed class HeightField
                 for (
                     var spanIndex = _headSpanIndices[columnIndex];
                     spanIndex >= 0;
-                    spanIndex = _nextSpanIndices[spanIndex])
-                    packedSpans.Add(_spans[spanIndex]);
+                    spanIndex = _spans[spanIndex].NextSpanIndex)
+                    packedSpans.Add(_spans[spanIndex].Span);
             }
             firstSpanIndices[^1] = packedSpans.Count;
             return new(grid, firstSpanIndices, [.. packedSpans]);

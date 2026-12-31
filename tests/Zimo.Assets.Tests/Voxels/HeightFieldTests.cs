@@ -40,6 +40,22 @@ public sealed class HeightFieldTests
         Assert.Equal(expectedCellCount, CountCells(dilated));
     }
 
+    [Fact]
+    public void Dilate_CellBetweenTwoOthers_JoinsTheirSpans()
+    {
+        // Two cells of one column, and a cell of the next at the height between.
+        var (positions, indices) = Meshes.Join(
+            Meshes.CreateBox((0.02, 0.02, 0.02), (0.06, 0.06, 0.06)),
+            Meshes.CreateBox((0.02, 0.02, 0.42), (0.06, 0.06, 0.46)),
+            Meshes.CreateBox((0.12, 0.02, 0.22), (0.16, 0.06, 0.26)));
+        var field = HeightField.CreateFromMesh(new(positions, indices), CellSize);
+
+        var dilated = field.Dilate(1);
+
+        Assert.Equal(3, CountCells(field));
+        Assert.Equal(3 * 7, CountCells(dilated));
+    }
+
     internal static bool IsSolid(HeightField field, int cellX, int cellY, int cellZ)
     {
         foreach (var span in field.GetSpans(field.Grid.GetColumnIndex(cellX, cellY)))

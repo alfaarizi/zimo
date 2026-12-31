@@ -70,5 +70,5 @@ public readonly record struct Point2d(double X, double Y) : IComparable<Point2d>
     }
 
     public int CompareTo(Point2d other)
-        => (X, Y).CompareTo((other.X, other.Y));
+        => X != other.X ? X.CompareTo(other.X) : Y.CompareTo(other.Y);
 }

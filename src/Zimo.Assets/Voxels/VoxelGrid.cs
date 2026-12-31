@@ -130,39 +130,28 @@ internal readonly record struct VoxelGrid(
             Math.Min((int)Math.Floor(maxY - 0.5 + EdgeTolerance) + 1, CellCountY));
     }
 
-    // Returns the column range whose centers lie inside the index-space footprint.
+    // Returns the column range whose centers lie inside the index-space footprint,
+    // whose vertices are counterclockwise.
     public (int Start, int End) GetCellXRangeInside(
         ReadOnlySpan<Point2d> footprint,
         int cellY)
     {
         var centerY = cellY + 0.5;
-        var minX = double.MaxValue;
-        var maxX = double.MinValue;
+        var minX = double.MinValue;
+        var maxX = double.MaxValue;
         for (
             int vertexIndex = 0, previousVertexIndex = footprint.Length - 1;
             vertexIndex < footprint.Length;
             previousVertexIndex = vertexIndex++)
         {
             var edgeStart = footprint[previousVertexIndex];
-            var edgeEnd = footprint[vertexIndex];
-            if (Math.Min(edgeStart.Y, edgeEnd.Y) > centerY + EdgeTolerance
-                || Math.Max(edgeStart.Y, edgeEnd.Y) < centerY - EdgeTolerance)
-                continue;
-
-            // Includes both endpoints of horizontal edges on the centerline.
-            if (Math.Abs(edgeEnd.Y - edgeStart.Y) <= EdgeTolerance)
-            {
-                minX = Math.Min(minX, Math.Min(edgeStart.X, edgeEnd.X));
-                maxX = Math.Max(maxX, Math.Max(edgeStart.X, edgeEnd.X));
-                continue;
-            }
-
-            var crossingX = edgeStart.X
-                + (centerY - edgeStart.Y)
-                    * (edgeEnd.X - edgeStart.X)
-                    / (edgeEnd.Y - edgeStart.Y);
-            minX = Math.Min(minX, crossingX);
-            maxX = Math.Max(maxX, crossingX);
+            var edge = footprint[vertexIndex] - edgeStart;
+            var crossingX
+                = edgeStart.X + (centerY - edgeStart.Y) * edge.X / edge.Y;
+            if (edge.Y > 0)
+                maxX = Math.Min(maxX, crossingX);
+            else if (edge.Y < 0)
+                minX = Math.Max(minX, crossingX);
         }
         return (
             Math.Max((int)Math.Ceiling(minX - 0.5 - EdgeTolerance), 0),

@@ -33,6 +33,22 @@ public sealed class ConvexPolygon2dTests
     }
 
     [Fact]
+    public void ComputeEnclosingVertices_GridInAnyOrder_GivesItsCorners()
+    {
+        var random = new Random(Seed);
+        Point2d[] points = [.. Enumerable.Range(0, 16)
+            .Select(pointIndex => new Point2d(pointIndex / 4, pointIndex % 4))];
+        for (var shuffleIndex = 0; shuffleIndex < CloudCount; shuffleIndex++)
+        {
+            random.Shuffle(points);
+
+            var vertices = ConvexPolygon2d.ComputeEnclosingVertices(points);
+
+            Assert.Equal([new(0, 0), new(3, 0), new(3, 3), new(0, 3)], vertices);
+        }
+    }
+
+    [Fact]
     public void ComputeEnclosingVertices_NearlyStraightRun_IsStrictlyConvex()
     {
         // From a merge whose enclosing polygon kept three vertices on one line.

@@ -1,6 +1,7 @@
 using Zimo.Assets.Tests.Voxels;
 using Zimo.Assets.Voxels;
 using Zimo.Core.Geometry;
+using Zimo.Core.Numerics;
 
 namespace Zimo.Assets.Tests;
 
@@ -79,6 +80,39 @@ public sealed class ConvexPrismDecomposerTests
                     + (solidCenter.Y - y) * (solidCenter.Y - y)
                     + (solidCenter.Z - z) * (solidCenter.Z - z))
                     <= Tolerance + PointTolerance);
+    }
+
+    [Theory]
+    [InlineData(1, 0.9)]
+    [InlineData(0.9, 1)]
+    public void Decompose_ThreeBoxes_MergesWhatAddsTheLeastVolumeFirst(
+        double firstWidth,
+        double firstHeight)
+    {
+        // The middle box fits the tolerance with the lower or narrower first one, or
+        // with the higher last one, not with both.
+        var (positions, indices) = Meshes.Join(
+            Meshes.CreateBox((0, 0, 0), (2, firstWidth, firstHeight)),
+            Meshes.CreateBox((2, 0, 0), (2.5, 1, 1)),
+            Meshes.CreateBox((2.5, 0, 0), (3, 1, 1.1)));
+
+        var prisms = ConvexPrismDecomposer.Decompose(
+            new(positions, indices),
+            CellSize,
+            Tolerance);
+
+        // In cubic meters. Merged with the first box, the middle one makes it 3.82
+        // or 3.71.
+        Assert.Equal(3.65, prisms.Sum(ComputeVolume), 0.01);
+
+        static double ComputeVolume(ConvexPrism3d prism)
+        {
+            var vertices = prism.Footprint.Vertices;
+            var doubledArea = vertices
+                .Zip([.. vertices[1..], vertices[0]], Point2d.Cross)
+                .Sum();
+            return doubledArea / 2 * (prism.MaxZ - prism.MinZ);
+        }
     }
 
     [Fact]

@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using Zimo.Core.Numerics;
@@ -94,61 +93,61 @@ public readonly record struct ConvexPolygon2d
     /// </remarks>
     public static Point2d[] ComputeEnclosingVertices(ReadOnlySpan<Point2d> points)
     {
-        var hullBuffer = ArrayPool<Point2d>.Shared.Rent(3 * points.Length);
-        var edgeRemovals
-            = ArrayPool<(double AddedArea, Point2d Apex)>.Shared.Rent(points.Length);
-        try
-        {
-            var hull = ComputeConvexHull(points, hullBuffer);
-            if (hull.Length <= MaxVertexCount)
-                return hull.ToArray();
+        // The vertices of two polygons, as most calls merge two.
+        const int MaxStackPointCount = 2 * MaxVertexCount;
 
+        var isOnStack = points.Length <= MaxStackPointCount;
+        Span<Point2d> hullBuffer = isOnStack
+            ? stackalloc Point2d[3 * points.Length]
+            : new Point2d[3 * points.Length];
+        Span<(double AddedArea, Point2d Apex)> edgeRemovals = isOnStack
+            ? stackalloc (double, Point2d)[points.Length]
+            : new (double, Point2d)[points.Length];
+        var hull = ComputeConvexHull(points, hullBuffer);
+        if (hull.Length <= MaxVertexCount)
+            return hull.ToArray();
+
+        for (var edgeIndex = 0; edgeIndex < hull.Length; edgeIndex++)
+            edgeRemovals[edgeIndex] = ComputeEdgeRemoval(hull, edgeIndex);
+        while (hull.Length > MaxVertexCount)
+        {
+            var removedEdgeIndex = -1;
+            var leastAddedArea = double.MaxValue;
             for (var edgeIndex = 0; edgeIndex < hull.Length; edgeIndex++)
-                edgeRemovals[edgeIndex] = ComputeEdgeRemoval(hull, edgeIndex);
-            while (hull.Length > MaxVertexCount)
-            {
-                var removedEdgeIndex = -1;
-                var leastAddedArea = double.MaxValue;
-                for (var edgeIndex = 0; edgeIndex < hull.Length; edgeIndex++)
-                    if (edgeRemovals[edgeIndex].AddedArea < leastAddedArea)
-                    {
-                        removedEdgeIndex = edgeIndex;
-                        leastAddedArea = edgeRemovals[edgeIndex].AddedArea;
-                    }
-
-                // A valid removal exists for a strictly convex hull with more than
-                // four vertices. Some adjacent exterior angles sum to less than pi.
-                if (removedEdgeIndex < 0)
-                    throw new UnreachableException();
-
-                var removedVertexIndex = (removedEdgeIndex + 1) % hull.Length;
-                hull[removedEdgeIndex] = edgeRemovals[removedEdgeIndex].Apex;
-                hull[(removedVertexIndex + 1)..].CopyTo(hull[removedVertexIndex..]);
-                edgeRemovals.AsSpan((removedVertexIndex + 1)..hull.Length)
-                    .CopyTo(edgeRemovals.AsSpan(removedVertexIndex));
-                hull = hull[..^1];
-
-                // Recomputes removal candidates affected by the new apex.
-                var apexIndex = removedVertexIndex == 0
-                    ? removedEdgeIndex - 1
-                    : removedEdgeIndex;
-                for (var offset = -2; offset <= 1; offset++)
+                if (edgeRemovals[edgeIndex].AddedArea < leastAddedArea)
                 {
-                    var edgeIndex = (apexIndex + offset + hull.Length) % hull.Length;
-                    edgeRemovals[edgeIndex] = ComputeEdgeRemoval(hull, edgeIndex);
+                    removedEdgeIndex = edgeIndex;
+                    leastAddedArea = edgeRemovals[edgeIndex].AddedArea;
                 }
-            }
 
-            // Recomputes the hull to remove collinear or reflex vertices caused by
-            // rounding.
-            return ComputeConvexHull(hull, stackalloc Point2d[3 * MaxVertexCount])
-                .ToArray();
+            // With more than four vertices, at least two adjacent exterior angles
+            // sum to less than pi, so their neighboring edges can be extended to
+            // meet.
+            if (removedEdgeIndex < 0)
+                throw new UnreachableException();
+
+            var removedVertexIndex = (removedEdgeIndex + 1) % hull.Length;
+            hull[removedEdgeIndex] = edgeRemovals[removedEdgeIndex].Apex;
+            hull[(removedVertexIndex + 1)..].CopyTo(hull[removedVertexIndex..]);
+            edgeRemovals[(removedVertexIndex + 1)..hull.Length]
+                .CopyTo(edgeRemovals[removedVertexIndex..]);
+            hull = hull[..^1];
+
+            // Recomputes removal candidates affected by the new apex.
+            var apexIndex = removedVertexIndex == 0
+                ? removedEdgeIndex - 1
+                : removedEdgeIndex;
+            for (var offset = -2; offset <= 1; offset++)
+            {
+                var edgeIndex = (apexIndex + offset + hull.Length) % hull.Length;
+                edgeRemovals[edgeIndex] = ComputeEdgeRemoval(hull, edgeIndex);
+            }
         }
-        finally
-        {
-            ArrayPool<Point2d>.Shared.Return(hullBuffer);
-            ArrayPool<(double, Point2d)>.Shared.Return(edgeRemovals);
-        }
+
+        // Rebuild the hull to remove collinear or reflex vertices caused by
+        // rounding.
+        return ComputeConvexHull(hull, stackalloc Point2d[3 * MaxVertexCount])
+            .ToArray();
 
         // Computes the added area and apex from extending the neighboring edges.
         static (double AddedArea, Point2d Apex) ComputeEdgeRemoval(
@@ -189,13 +188,19 @@ public readonly record struct ConvexPolygon2d
         {
             var sortedPoints = buffer[..points.Length];
             points.CopyTo(sortedPoints);
+            // Insertion sort is efficient for small or nearly sorted inputs.
             for (var pointIndex = 1; pointIndex < sortedPoints.Length; pointIndex++)
-                if (sortedPoints[pointIndex - 1].CompareTo(sortedPoints[pointIndex])
-                    > 0)
+            {
+                var point = sortedPoints[pointIndex];
+                var sortedIndex = pointIndex;
+                while (sortedIndex > 0
+                    && sortedPoints[sortedIndex - 1].CompareTo(point) > 0)
                 {
-                    sortedPoints.Sort();
-                    break;
+                    sortedPoints[sortedIndex] = sortedPoints[sortedIndex - 1];
+                    sortedIndex--;
                 }
+                sortedPoints[sortedIndex] = point;
+            }
             var hull = buffer.Slice(points.Length, 2 * points.Length);
             var hullCount = 0;
 

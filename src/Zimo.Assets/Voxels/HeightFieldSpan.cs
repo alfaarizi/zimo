@@ -13,14 +13,6 @@ internal readonly record struct HeightFieldSpan(
     public bool Contains(HeightFieldSpan other)
         => CellZStart <= other.CellZStart && CellZEnd >= other.CellZEnd;
 
-    public bool IsEmpty
-        => CellZStart >= CellZEnd;
-
-    /// <summary>Splits the span below and above <paramref name="cellZ"/>.</summary>
-    public (HeightFieldSpan Lower, HeightFieldSpan Upper) Split(int cellZ)
-        => (new(CellZStart, Math.Min(CellZEnd, cellZ)),
-            new(Math.Max(CellZStart, cellZ), CellZEnd));
-
     /// <summary>Returns the smallest span covering both spans.</summary>
     public HeightFieldSpan Union(HeightFieldSpan other)
         => new(

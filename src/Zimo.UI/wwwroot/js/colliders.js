@@ -5,7 +5,7 @@ import * as THREE from '../lib/three/three.js';
  * computed again. Raised too for a new vehicle, as its model may be stored as an
  * obstacle, without its lowest parts.
  */
-export const COLLIDER_VERSION = 6;
+export const COLLIDER_VERSION = 7;
 
 // The bounding boxes are fainter than the prisms' edges.
 const BOUNDING_BOX_OPACITY = 0.25;
