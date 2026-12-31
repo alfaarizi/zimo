@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Immutable;
 using Zimo.Core.Geometry;
 using Zimo.Core.Numerics;
@@ -26,13 +27,11 @@ public sealed class CompoundShapeTests
         {
             var pose = CreatePose(random);
             var otherPose = CreatePose(random);
-            HashSet<int> indices = [];
-            HashSet<int> otherIndices = [];
 
-            shape.FindIntersections(pose, other, otherPose, indices, otherIndices);
+            var intersections = shape.FindIntersections(pose, other, otherPose);
 
-            HashSet<int> expectedIndices = [];
-            HashSet<int> expectedOtherIndices = [];
+            var expectedIndices = new BitArray(PrismCount);
+            var expectedOtherIndices = new BitArray(PrismCount);
             for (var prismIndex = 0; prismIndex < PrismCount; prismIndex++)
                 for (
                     var otherPrismIndex = 0;
@@ -44,11 +43,15 @@ public sealed class CompoundShapeTests
                         other.Prisms[otherPrismIndex],
                         otherPose))
                     {
-                        expectedIndices.Add(prismIndex);
-                        expectedOtherIndices.Add(otherPrismIndex);
+                        expectedIndices[prismIndex] = true;
+                        expectedOtherIndices[otherPrismIndex] = true;
                     }
-            Assert.Equal(expectedIndices.Order(), indices.Order());
-            Assert.Equal(expectedOtherIndices.Order(), otherIndices.Order());
+            Assert.Equal(expectedIndices.HasAnySet(), intersections is not null);
+            if (intersections is not var (indices, otherIndices))
+                continue;
+
+            Assert.Equal(expectedIndices, indices);
+            Assert.Equal(expectedOtherIndices, otherIndices);
         }
     }
 
@@ -63,21 +66,17 @@ public sealed class CompoundShapeTests
         {
             var pose = CreatePose(random);
             var otherPose = CreatePose(random);
-            HashSet<int> indices = [];
-            HashSet<int> otherIndices = [];
-            HashSet<int> swappedIndices = [];
-            HashSet<int> swappedOtherIndices = [];
 
-            shape.FindIntersections(pose, other, otherPose, indices, otherIndices);
-            other.FindIntersections(
-                otherPose,
-                shape,
-                pose,
-                swappedOtherIndices,
-                swappedIndices);
+            var intersections = shape.FindIntersections(pose, other, otherPose);
+            var swappedIntersections
+                = other.FindIntersections(otherPose, shape, pose);
 
-            Assert.Equal(indices.Order(), swappedIndices.Order());
-            Assert.Equal(otherIndices.Order(), swappedOtherIndices.Order());
+            Assert.Equal(
+                intersections?.PrismIndices,
+                swappedIntersections?.OtherPrismIndices);
+            Assert.Equal(
+                intersections?.OtherPrismIndices,
+                swappedIntersections?.PrismIndices);
         }
     }
 

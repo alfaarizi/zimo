@@ -53,6 +53,48 @@ public class CollisionEnvironmentTests
     }
 
     [Fact]
+    public void CheckCollision_AtTheLastOfManyPrisms_ReportsOnlyIt()
+    {
+        const int LastPrismIndex = 39;
+        var row = new CompoundShape(
+        [
+            .. Enumerable.Range(0, LastPrismIndex + 1)
+                .Select(prismIndex => CreateCube(2 * prismIndex, 0))
+        ]);
+
+        var result = new CollisionEnvironment().CheckCollision(
+        [
+            new("row", row, default),
+            new("cube", new([CreateCube(2 * LastPrismIndex, 0)]), default)
+        ]);
+
+        Assert.Equal([LastPrismIndex], result.CollidingPrismIndicesById["row"]);
+    }
+
+    // An unchanged result is not drawn again.
+    [Fact]
+    public void CheckCollision_MovesWithoutTouching_ReturnsTheLastResult()
+    {
+        var environment = new CollisionEnvironment();
+
+        var result = CheckWithObjectAt(10);
+        var sameResult = CheckWithObjectAt(11);
+        var changedResult = CheckWithObjectAt(1);
+
+        Assert.True(result.IsCollision);
+        Assert.Same(result, sameResult);
+        Assert.Contains("moving", changedResult.CollidingPrismIndicesById.Keys);
+
+        CollisionResult CheckWithObjectAt(double y)
+            => environment.CheckCollision(
+            [
+                new("a", Shape, default),
+                new("b", Shape, new(0.5, 0, 0)),
+                new("moving", Shape, new(0, y, 0))
+            ]);
+    }
+
+    [Fact]
     public void CheckCollision_AfterChanges_MatchesANewEnvironment()
     {
         const int CheckCount = 500;
@@ -76,11 +118,11 @@ public class CollisionEnvironmentTests
             if (random.Next(10) == 0)
                 random.Shuffle(CollectionsMarshal.AsSpan(collisionObjects));
 
-            var result = environment.CheckCollision(collisionObjects);
+            var result = environment.CheckCollision([.. collisionObjects]);
 
             Assert.Equal(
                 new CollisionEnvironment()
-                    .CheckCollision(collisionObjects)
+                    .CheckCollision([.. collisionObjects])
                     .CollidingPrismIndicesById,
                 result.CollidingPrismIndicesById);
         }

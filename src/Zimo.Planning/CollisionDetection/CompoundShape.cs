@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Immutable;
 using Zimo.Core.Geometry;
 using Zimo.Core.Numerics;
@@ -152,17 +153,11 @@ public sealed class CompoundShape
             .ToHashSet();
 
     /// <summary>
-    /// Collects the indices of intersecting prisms in both shapes.
+    /// Finds the intersecting prisms in both shapes.
     /// </summary>
     /// <param name="pose">The pose of this shape.</param>
     /// <param name="other">The shape to test against.</param>
     /// <param name="otherPose">The pose of the other shape.</param>
-    /// <param name="collidingPrismIndices">
-    /// The set that receives intersecting prism indices for this shape.
-    /// </param>
-    /// <param name="otherCollidingPrismIndices">
-    /// The set that receives intersecting prism indices for the other shape.
-    /// </param>
     /// <param name="ignoredPrismIndices">
     /// The prism indices of this shape that may touch those in
     /// <paramref name="ignoredOtherPrismIndices"/>, if any.
@@ -171,21 +166,22 @@ public sealed class CompoundShape
     /// The prism indices of the other shape that may touch those in
     /// <paramref name="ignoredPrismIndices"/>, if any.
     /// </param>
-    /// <remarks>
-    /// Touching counts as intersection. Both sets retain their existing entries.
-    /// </remarks>
-    public void FindIntersections(
+    /// <returns>
+    /// A bit per prism of each shape, set for those that intersect, or
+    /// <see langword="null"/> if none do.
+    /// </returns>
+    /// <remarks>Touching counts as intersection.</remarks>
+    public (BitArray PrismIndices, BitArray OtherPrismIndices)? FindIntersections(
         Pose2d pose,
         CompoundShape other,
         Pose2d otherPose,
-        HashSet<int> collidingPrismIndices,
-        HashSet<int> otherCollidingPrismIndices,
         IReadOnlySet<int>? ignoredPrismIndices = null,
         IReadOnlySet<int>? ignoredOtherPrismIndices = null)
     {
         if (Prisms.IsEmpty || other.Prisms.IsEmpty)
-            return;
+            return null;
 
+        (BitArray PrismIndices, BitArray OtherPrismIndices)? intersections = null;
         var relativePose = pose.InverseTransformPose(otherPose);
 
         // Each split adds one pending pair and descends one level in either tree.
@@ -210,16 +206,19 @@ public sealed class CompoundShape
                 var prismIndex = node.PrismIndex;
                 var otherPrismIndex = otherNode.PrismIndex;
                 // Skip pairs where both prisms are already marked as intersecting.
-                if (!(collidingPrismIndices.Contains(prismIndex)
-                        && otherCollidingPrismIndices.Contains(otherPrismIndex))
+                if (!(intersections is { } found
+                        && found.PrismIndices[prismIndex]
+                        && found.OtherPrismIndices[otherPrismIndex])
                     && !(ignoredOtherPrismIndices?.Contains(otherPrismIndex) == true
                         && ignoredPrismIndices?.Contains(prismIndex) == true)
                     && Prisms[prismIndex].Footprint.Intersects(
                         other.Prisms[otherPrismIndex].Footprint,
                         relativePose))
                 {
-                    collidingPrismIndices.Add(prismIndex);
-                    otherCollidingPrismIndices.Add(otherPrismIndex);
+                    var (prismIndices, otherPrismIndices) = intersections
+                        ??= (new(Prisms.Length), new(other.Prisms.Length));
+                    prismIndices[prismIndex] = true;
+                    otherPrismIndices[otherPrismIndex] = true;
                 }
                 continue;
             }
@@ -236,5 +235,6 @@ public sealed class CompoundShape
                 stack[stackCount++] = (nodeIndex, otherFirstChildIndex);
             }
         }
+        return intersections;
     }
 }

@@ -100,7 +100,7 @@ public sealed class PlanningScene
                 collisionGroupId: towedAircraftIds.Contains(id)
                     ? id
                     : UntowedGroupId);
-        return _collisionEnvironment.CheckCollision(collisionObjects);
+        return _collisionEnvironment.CheckCollision([.. collisionObjects]);
 
         void AddVehicle<TInfo>(
             string id,
