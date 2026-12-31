@@ -171,11 +171,16 @@
         List<string> ids = [];
         History.Record(() =>
         {
-            foreach (var ((name, url, boundsCenter, halfLength, halfWidth), (x, y))
+            foreach (var (
+                (name, url, boundsCenter, theta, halfLength, halfWidth),
+                (x, y))
                 in models.Zip(ComputeBoxCenters(models)))
                 ids.Add(Scene.Add(
                     name,
-                    new Obb2d(new(x, y, 0), halfLength, halfWidth),
+                    new Obb2d(
+                        new(x, y, models.Length == 1 ? theta : 0),
+                        halfLength,
+                        halfWidth),
                     Scene.DefaultStyle with
                     {
                         Model = url,
@@ -206,11 +211,14 @@
 
             var columnCenterXs = ComputeSpanCenters(columnLengths);
             var rowCenterYs = ComputeSpanCenters(rowWidths);
-            var centerX = models.Average(model => model.BoundsCenter.X);
-            var centerY = models.Average(model => model.BoundsCenter.Y);
-            return models.Select((_, modelIndex) => new Point2d(
-                centerX + columnCenterXs[modelIndex % columnCount],
-                centerY + rowCenterYs[modelIndex / columnCount]));
+            var center = Point2d.ComputeCentroid(
+            [
+                .. models.Select(model => new Pose2d(0, 0, model.Theta)
+                    .TransformPoint(model.BoundsCenter))
+            ]);
+            return models.Select((_, modelIndex) => center + new Point2d(
+                columnCenterXs[modelIndex % columnCount],
+                rowCenterYs[modelIndex / columnCount]));
         }
 
         // The centers of spans laid end to end, 1 m apart, around 0.
@@ -273,6 +281,7 @@
         string Name,
         Uri Url,
         Point2d BoundsCenter,
+        double Theta,
         double HalfLength,
         double HalfWidth);
 }

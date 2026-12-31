@@ -65,7 +65,8 @@ async function transact(mode, operation, storeName = 'models') {
 /**
  * The glTF or STL model at url, in its own materials and the scene's axes,
  * +Z up and +X forward. A way to create copies, their bounds' center and
- * size, and a way to extract its triangles into new arrays.
+ * size, the angle that turns them back as their file has them, and a way to
+ * extract its triangles into new arrays.
  */
 export function load(url) {
     async function readModel(url) {
@@ -90,13 +91,35 @@ export function load(url) {
         return model;
     }
 
-    // In the scene's units and axes, as STL has none of its own.
+    // In the scene's units, as STL has none of its own, and turned to set its
+    // largest wall along an axis, so its collider's boxes fit tightly.
     function parseStl(modelBytes) {
         const geometry = stlLoader.parse(modelBytes);
         // By the winding, as files' normals are often zero.
         geometry.computeVertexNormals();
-        return new THREE.Mesh(
+
+        const { position, normal } = geometry.attributes;
+        const triangle = new THREE.Triangle();
+        let largestWallArea = 0;
+        let wallAngle = 0;
+        for (let vertexIndex = 0; vertexIndex < position.count; vertexIndex += 3) {
+            triangle.setFromAttributeAndIndices(
+                position, vertexIndex, vertexIndex + 1, vertexIndex + 2);
+            const normalX = normal.getX(vertexIndex);
+            const normalY = normal.getY(vertexIndex);
+            const wallArea = triangle.getArea() * Math.hypot(normalX, normalY);
+            if (wallArea > largestWallArea) {
+                largestWallArea = wallArea;
+                wallAngle = Math.atan2(normalY, normalX);
+            }
+        }
+
+        const model = new THREE.Mesh(
             geometry, geometry.hasColors ? coloredMaterial : material);
+        const quarterTurn = Math.PI / 2;
+        model.rotation.z
+            = quarterTurn * Math.round(wallAngle / quarterTurn) - wallAngle;
+        return model;
     }
 
     // The triangles of every mesh in root, in root's frame. Vertices are x, y
@@ -167,6 +190,7 @@ export function load(url) {
             create: () => SkeletonUtils.clone(root),
             center: bounds.getCenter(new THREE.Vector3()),
             size: bounds.getSize(new THREE.Vector3()),
+            theta: -model.rotation.z,
             extractMesh: () => extractMesh(root)
         };
     })();
@@ -179,7 +203,7 @@ export function load(url) {
 
 /**
  * Stores and loads the models chosen in input, giving each one loaded's
- * name, url, and the center and half extents of its footprint.
+ * name, url, and the center, angle and half extents of its footprint.
  */
 export async function importModels(input) {
     async function storeModel(file) {
@@ -201,11 +225,12 @@ export async function importModels(input) {
                 console.warn(`Kept ${file.name} for this session only.`, error);
                 return URL.createObjectURL(file);
             });
-            const { center, size } = await load(url);
+            const { center, size, theta } = await load(url);
             return {
                 name: file.name.replace(/\.[^.]*$/, '') || 'model',
                 url,
                 boundsCenter: { x: center.x, y: center.y },
+                theta,
                 halfLength: size.x / 2,
                 halfWidth: size.y / 2
             };
