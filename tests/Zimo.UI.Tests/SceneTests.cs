@@ -59,9 +59,14 @@ public class SceneTests
 
         Assert.False(scene.CanAddCollider(ids));
         Assert.Equal(
-            ["tug/collider/prisms", "tug/towbar/collider/prisms"],
+            [
+                "tug/collider/prisms",
+                "tug/collider/bounding_boxes",
+                "tug/towbar/collider/prisms",
+                "tug/towbar/collider/bounding_boxes"
+            ],
             scene.Boxes
                 .Select(added => added.Id)
-                .Where(id => id.EndsWith("prisms")));
+                .Where(id => id.Contains("/collider/")));
     }
 }

@@ -29,13 +29,15 @@ public sealed record Tug(
         => Description.Towbar is null ? null : $"{Id}/towbar";
 
     /// <summary>
-    /// Computes the towing angle relative to the aircraft heading.
+    /// Returns the articulated state of the tug and its towed aircraft.
     /// </summary>
     /// <param name="aircraft">The aircraft being towed.</param>
     /// <returns>
-    /// The towbar heading minus the aircraft heading, normalized to [-pi, pi]
-    /// radians. For direct coupling, use the tug heading instead.
+    /// The coupled state, with the towing angle normalized to [-pi, pi].
     /// </returns>
-    public double ComputeTowingAngle(Aircraft aircraft)
-        => Pose2d.NormalizeAngle(Pose.Theta - TowbarAngle - aircraft.Pose.Theta);
+    public ArticulatedVehicleState GetArticulatedVehicleState(Aircraft aircraft)
+        => new(
+            Pose,
+            Pose2d.NormalizeAngle(Pose.Theta - TowbarAngle - aircraft.Pose.Theta),
+            TowbarAngle);
 }

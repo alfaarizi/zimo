@@ -22,6 +22,25 @@ public sealed class Pose2dTests
     }
 
     [Theory]
+    [InlineData(0.1, -0.1, 0.01, true)]
+    [InlineData(0.3, 0, 0, false)]
+    [InlineData(0, 0.3, 0, false)]
+    [InlineData(0, -0.3, 0, false)]
+    [InlineData(0, 0, 0.03, false)]
+    [InlineData(0, 0, Math.Tau, true)]
+    public void IsNearlyEqualTo_MovedPose_IsWhileWithinBothTolerances(
+        double deltaX,
+        double deltaY,
+        double deltaTheta,
+        bool expected)
+        => Assert.Equal(
+            expected,
+            Pose.IsNearlyEqualTo(
+                new(Pose.X + deltaX, Pose.Y + deltaY, Pose.Theta + deltaTheta),
+                linearTolerance: 0.2,
+                angularTolerance: 0.02));
+
+    [Theory]
     [InlineData(2, 0, 2, 0, 0)]
     [InlineData(Math.PI, Math.PI / 2, 2, 2, Math.PI / 2)]
     [InlineData(0, 1, 0, 0, 1)]

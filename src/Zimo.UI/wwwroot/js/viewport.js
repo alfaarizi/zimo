@@ -93,6 +93,9 @@ function createViewport() {
     scene.background = new THREE.Color(
         getComputedStyle(document.documentElement)
             .getPropertyValue('--viewport-color'));
+    // Updated once a frame by render, not again by each renderer.
+    scene.matrixAutoUpdate = false;
+    scene.matrixWorldAutoUpdate = false;
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
     camera.up.set(0, 0, 1);
@@ -199,7 +202,7 @@ function createViewport() {
     // promises.
     const collidersByUrl = new Map();
     // By the id of each object that draws prisms, those colliding, by index.
-    let collidingIndicesById = {};
+    let collidingPrismIndicesById = {};
     // The ids of the towbars past their max angles.
     let limitViolationIds = [];
     const limitViolationMaterial = modelMaterial.clone();
@@ -235,7 +238,6 @@ function createViewport() {
     function render() {
         // Fits the key light's shadow to the shown models, for the sharpest one.
         function fitShadow() {
-            scene.updateMatrixWorld();
             shadowCasterBox.makeEmpty();
             for (const { visible, userData } of objectsById.values()) {
                 if (visible && userData.model?.visible && !userData.isCollider)
@@ -253,6 +255,7 @@ function createViewport() {
                 .copy(KEY_LIGHT_DIRECTION)
                 .multiplyScalar(2 * radius)
                 .add(center);
+            keyLight.updateMatrixWorld();
             const shadowCamera = keyLight.shadow.camera;
             shadowCamera.left = shadowCamera.bottom = -radius;
             shadowCamera.right = shadowCamera.top = radius;
@@ -265,6 +268,7 @@ function createViewport() {
         frameRequestId = null;
         gizmo.update();
         ground.position.set(camera.position.x, camera.position.y, 0);
+        scene.updateMatrixWorld();
         if (renderer.shadowMap.needsUpdate)
             fitShadow();
         renderer.render(scene, camera);
@@ -369,15 +373,17 @@ function createViewport() {
         object.matrixWorldNeedsUpdate = true;
     }
 
-    // Moves boxes to poses given by id, redrawing their shadows.
+    // Moves boxes to poses given by id, redrawing the shadows their models cast.
     function moveBoxes(json) {
         for (const [id, pose] of Object.entries(JSON.parse(json))) {
             const object = objectsById.get(id);
-            object.userData.box.pose = pose;
+            const { box, model, isCollider } = object.userData;
+            box.pose = pose;
             placeBox(object);
+            if (model && !isCollider)
+                renderer.shadowMap.needsUpdate = true;
         }
 
-        renderer.shadowMap.needsUpdate = true;
         placeGizmo();
         requestRender();
     }
@@ -604,7 +610,7 @@ function createViewport() {
     }
 
     function setCollisions(json) {
-        collidingIndicesById = JSON.parse(json);
+        collidingPrismIndicesById = JSON.parse(json);
         objectsById.forEach(colorObject);
         requestRender();
     }
@@ -618,7 +624,8 @@ function createViewport() {
             return;
 
         if (isCollider) {
-            colorColliderPart(model, material.color, collidingIndicesById[name]);
+            colorColliderPart(
+                model, material.color, collidingPrismIndicesById[name]);
         } else if (Boolean(model.userData.isPastLimit) !== isPastLimit) {
             model.userData.isPastLimit = isPastLimit;
             model.traverse(node => {
@@ -766,7 +773,6 @@ function createViewport() {
         new THREE.Group().add(
             new THREE.Mesh(planeGeometry, createBoxMaterial(false)),
             new THREE.LineSegments(edgeGeometry, createBoxMaterial(true)),
-            new THREE.LineSegments(edgeGeometry, new THREE.LineDashedMaterial()),
             new THREE.Mesh(planeGeometry, new THREE.MeshBasicMaterial({
                 transparent: true,
                 side: THREE.DoubleSide,

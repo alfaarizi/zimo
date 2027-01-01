@@ -11,7 +11,7 @@ namespace Zimo.UI.Collisions;
 /// Each prism is its vertex count, its vertices as x and y, then its minimum
 /// and maximum Z.
 /// </remarks>
-public static class ConvexPrismSerializer
+internal static class ConvexPrismSerializer
 {
     public static double[] Serialize(IEnumerable<ConvexPrism3d> prisms)
     {

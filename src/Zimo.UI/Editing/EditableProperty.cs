@@ -11,9 +11,6 @@ namespace Zimo.UI.Editing;
 /// </summary>
 internal sealed class EditableProperty
 {
-    private const BindingFlags PropertyBindingFlags
-        = BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase;
-
     private readonly EditableProperty? _parent;
     private readonly PropertyInfo? _property;
     private readonly ConstructorInfo? _constructor;
@@ -27,6 +24,8 @@ internal sealed class EditableProperty
         _property = property;
         Type = type;
 
+        const BindingFlags PropertyBindingFlags
+            = BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase;
         foreach (var constructor in type.GetConstructors())
         {
             var properties = constructor

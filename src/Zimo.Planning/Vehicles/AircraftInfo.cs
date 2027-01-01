@@ -43,7 +43,7 @@ public readonly record struct AircraftInfo
     /// Tests whether the normalized towing angle lies within the aircraft's limit.
     /// </summary>
     /// <remarks>Angles are normalized to [-pi, pi] radians.</remarks>
-    public bool IsTowingAngleWithinLimits(double towingAngle)
+    internal bool IsTowingAngleWithinLimits(double towingAngle)
         => Math.Abs(Pose2d.NormalizeAngle(towingAngle)) <= MaxTowingAngle;
 
     /// <summary>

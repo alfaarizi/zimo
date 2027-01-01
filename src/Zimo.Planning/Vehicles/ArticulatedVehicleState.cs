@@ -3,16 +3,15 @@ using Zimo.Core.Numerics;
 namespace Zimo.Planning.Vehicles;
 
 /// <summary>
-/// Represents the tug pose and articulation angles of a coupled vehicle.
+/// Represents the pose and articulation angles of a coupled vehicle.
 /// </summary>
 /// <param name="TugPose">The pose of the tug's base link.</param>
 /// <param name="TowingAngle">
-/// The towbar heading (or tug heading for direct coupling) minus the aircraft
-/// heading, in radians.
+/// The towbar heading minus the aircraft heading, in radians. Without a towbar,
+/// uses the tug heading instead.
 /// </param>
 /// <param name="TowbarAngle">
-/// The tug heading minus the towbar heading, in radians. Zero for direct
-/// coupling.
+/// The tug heading minus the towbar heading, in radians. Zero without a towbar.
 /// </param>
 /// <remarks>
 /// Positive angles follow the counterclockwise convention of

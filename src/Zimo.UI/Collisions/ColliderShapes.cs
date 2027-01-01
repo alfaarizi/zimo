@@ -6,6 +6,6 @@ namespace Zimo.UI.Collisions;
 /// <summary>
 /// Represents the convex prisms and bounding boxes displayed for a collider.
 /// </summary>
-public sealed record ColliderShapes(
+internal sealed record ColliderShapes(
     ImmutableArray<ConvexPrism3d> Prisms,
     ImmutableArray<Aabb3d> BoundingBoxes);

@@ -50,14 +50,14 @@ export function createPicker(camera, canvas) {
             let exitFraction = 1;
             for (let axis = 0; axis < 3; axis++) {
                 for (let sign = -1; sign <= 1; sign += 2) {
-                    const startInside = start.w + sign * start.getComponent(axis);
-                    const endInside = end.w + sign * end.getComponent(axis);
-                    if (startInside < 0 && endInside < 0)
+                    const startDistance = start.w + sign * start.getComponent(axis);
+                    const endDistance = end.w + sign * end.getComponent(axis);
+                    if (startDistance < 0 && endDistance < 0)
                         return Infinity;
-                    const crossing = startInside / (startInside - endInside);
-                    if (startInside < 0)
+                    const crossing = startDistance / (startDistance - endDistance);
+                    if (startDistance < 0)
                         enterFraction = Math.max(enterFraction, crossing);
-                    else if (endInside < 0)
+                    else if (endDistance < 0)
                         exitFraction = Math.min(exitFraction, crossing);
                     if (enterFraction > exitFraction)
                         return Infinity;

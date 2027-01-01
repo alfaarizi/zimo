@@ -112,7 +112,7 @@ public sealed class CompoundShape
     /// A new shape with each prism split only if a fully contained portion
     /// can be isolated.
     /// </returns>
-    public CompoundShape SplitAt(Cylinder3d cylinder)
+    internal CompoundShape SplitAt(Cylinder3d cylinder)
     {
         // Slightly below 1/√2 to keep the corners inside the circle
         // despite rounding.
@@ -146,7 +146,7 @@ public sealed class CompoundShape
     /// <summary>
     /// Finds the indices of prisms fully contained in any of the cylinders.
     /// </summary>
-    public IReadOnlySet<int> FindPrismsInside(params Cylinder3d[] cylinders)
+    internal IReadOnlySet<int> FindPrismsInside(params Cylinder3d[] cylinders)
         => Enumerable.Range(0, Prisms.Length)
             .Where(prismIndex => cylinders.Any(
                 cylinder => cylinder.Contains(Prisms[prismIndex])))
@@ -171,7 +171,7 @@ public sealed class CompoundShape
     /// <see langword="null"/> if none do.
     /// </returns>
     /// <remarks>Touching counts as intersection.</remarks>
-    public (BitArray PrismBits, BitArray OtherPrismBits)? FindIntersectingPrisms(
+    internal (BitArray PrismBits, BitArray OtherPrismBits)? FindIntersectingPrisms(
         Pose2d pose,
         CompoundShape other,
         Pose2d otherPose,

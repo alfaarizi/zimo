@@ -9,17 +9,6 @@ internal static class SceneExtensions
     /// <summary>The path, under an object, of its collider's prisms.</summary>
     public const string PrismsPath = "collider/prisms";
 
-    // Green, the usual collider color in Unreal and Isaac Sim.
-    private const uint ColliderColor = 0x5cc98a;
-
-    // A collider groups the prisms that collide and the boxes that collision
-    // checks test first.
-    private static readonly (string Path, ModelDisplayMode Display)[] ColliderParts =
-    [
-        (PrismsPath, ModelDisplayMode.Prisms),
-        ("collider/bounding_boxes", ModelDisplayMode.BoundingBoxes)
-    ];
-
     /// <summary>
     /// Determines whether any object of <paramref name="ids"/> or its
     /// descendants can take a collider.
@@ -36,10 +25,20 @@ internal static class SceneExtensions
     /// hides, copies and deletes with it.
     /// </remarks>
     public static void AddColliders(this Scene scene, IReadOnlySet<string> ids)
-        => scene.SetBoxes(
+    {
+        // Green, the usual collider color in Unreal and Isaac Sim.
+        const uint ColliderColor = 0x5cc98a;
+        // A collider groups the prisms that collide and the boxes that collision
+        // checks test first.
+        (string Path, ModelDisplayMode Display)[] colliderParts =
+        [
+            (PrismsPath, ModelDisplayMode.Prisms),
+            ("collider/bounding_boxes", ModelDisplayMode.BoundingBoxes)
+        ];
+        scene.SetBoxes(
         [
             .. FindMeshesWithoutColliders(scene, ids)
-                .SelectMany(box => ColliderParts.Select(part => box with
+                .SelectMany(box => colliderParts.Select(part => box with
                 {
                     Id = $"{box.Id}/{part.Path}",
                     Style = box.Style with
@@ -50,6 +49,7 @@ internal static class SceneExtensions
                     }
                 }))
         ]);
+    }
 
     /// <summary>
     /// Replaces each object of <paramref name="ids"/> with

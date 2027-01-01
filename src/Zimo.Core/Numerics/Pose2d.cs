@@ -29,7 +29,7 @@ public readonly record struct Pose2d
             : Math.SinCos(theta);
     }
 
-    // Reuses the composed rotation without calling Math.SinCos.
+    // Uses the supplied rotation sine and cosine to avoid recomputing them.
     // Based on Box2D's b2InvMulRot.
     private Pose2d(
         double x,
@@ -107,19 +107,65 @@ public readonly record struct Pose2d
     }
 
     /// <summary>
+    /// Tests whether the positions differ by at most
+    /// <paramref name="linearTolerance"/> along each axis, and the headings by at
+    /// most <paramref name="angularTolerance"/>.
+    /// </summary>
+    /// <remarks>
+    /// Headings that differ by a full turn are equivalent. Follows Drake's
+    /// <c>RigidTransform::IsNearlyEqualTo</c>.
+    /// </remarks>
+    public bool IsNearlyEqualTo(
+        Pose2d other,
+        double linearTolerance,
+        double angularTolerance)
+        => Math.Abs(X - other.X) <= linearTolerance
+            && Math.Abs(Y - other.Y) <= linearTolerance
+            && Math.Abs(NormalizeAngle(Theta - other.Theta)) <= angularTolerance;
+
+    /// <summary>
     /// Moves the pose along a circular arc of the specified length and turn angle.
     /// </summary>
     /// <remarks>
     /// Exact for constant curvature, with straight-line motion for zero turn
     /// and rotation in place for zero length. Based on GTSAM's Pose2::Expmap.
     /// </remarks>
-    public Pose2d MoveAlongArc(double length, double turn)
+    public Pose2d MoveAlongArc(double length, double turnAngle)
     {
         // Computes the chord length along the midpoint heading.
-        var halfTurn = turn / 2;
+        var halfTurn = turnAngle / 2;
         var chord = halfTurn == 0 ? length : length * Math.Sin(halfTurn) / halfTurn;
         var (sin, cos) = Math.SinCos(Theta + halfTurn);
-        return new(X + chord * cos, Y + chord * sin, Theta + turn);
+        return new(X + chord * cos, Y + chord * sin, Theta + turnAngle);
+    }
+
+    /// <summary>
+    /// Advances the pose at constant speed along a curve defined by three yaw rates.
+    /// </summary>
+    /// <remarks>
+    /// Integrates the quadratic yaw-rate profile analytically for heading and uses
+    /// Simpson's rule for position.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Pose2d MoveAlongCurve(
+        double duration,
+        double speed,
+        double startYawRate,
+        double middleYawRate,
+        double endYawRate)
+    {
+        var middleTheta = Theta
+            + duration / 24 * (5 * startYawRate + 8 * middleYawRate - endYawRate);
+        var endTheta = Theta
+            + duration / 6 * (startYawRate + 4 * middleYawRate + endYawRate);
+        var (middleSin, middleCos) = Math.SinCos(middleTheta);
+        var endPose = new Pose2d(0, 0, endTheta);
+        var sixthTravel = speed * (duration / 6);
+        return endPose with
+        {
+            X = X + sixthTravel * (CosTheta + 4 * middleCos + endPose.CosTheta),
+            Y = Y + sixthTravel * (SinTheta + 4 * middleSin + endPose.SinTheta)
+        };
     }
 
     /// <summary>

@@ -157,6 +157,35 @@ public class ArticulatedVehicleTests
     }
 
     [Fact]
+    public void PropagateWithinLimits_PushedPastTheTowingLimit_StopsWithinIt()
+    {
+        var vehicle = new ArticulatedVehicle(
+            Playground.LoadTug("lektro_ap8800sda_ez").Info,
+            Playground.LoadAircraft("cessna_172").Info);
+
+        var state = vehicle.PropagateWithinLimits(
+            new(default, 0.145), length: -2.79, turnAngle: 0.275);
+
+        Assert.True(vehicle.AreArticulationAnglesWithinLimits(state));
+        Assert.Equal(
+            vehicle.AircraftInfo.MaxTowingAngle, state.TowingAngle, 0.05);
+    }
+
+    [Fact]
+    public void PropagateWithinLimits_PulledFromPastTheTowingLimit_TurnsBack()
+    {
+        var vehicle = new ArticulatedVehicle(
+            Playground.LoadTug("lektro_ap8800sda_ez").Info,
+            Playground.LoadAircraft("pilatus_pc_24").Info);
+
+        var state = vehicle.PropagateWithinLimits(
+            new(default, 1.2), length: 3, turnAngle: 0);
+
+        Assert.InRange(state.TowingAngle, 0, vehicle.AircraftInfo.MaxTowingAngle);
+        Assert.Equal(3, state.TugPose.X, 1e-9);
+    }
+
+    [Fact]
     public void Propagate_TowingAngleThroughNinetyDegrees_StaysFinite()
     {
         // At the differential-drive tug's tightest turns the towing angle has no

@@ -13,15 +13,6 @@ namespace Zimo.Assets.Voxels;
 /// </remarks>
 internal sealed class HeightField
 {
-    // Maximum vertices of a triangle clipped to one column.
-    private const int MaxClippedVertexCount = 7;
-
-    // Empty border for exterior flood filling.
-    private const int BorderCellCount = 1;
-
-    // Accounts for rounding in dilation radius calculations.
-    private const double RadiusTolerance = 1e-9;
-
     private readonly int[] _firstSpanIndices;
     private readonly HeightFieldSpan[] _spans;
 
@@ -106,6 +97,8 @@ internal sealed class HeightField
         double cellSize,
         double minHeight = double.NegativeInfinity)
     {
+        // Empty border for exterior flood filling.
+        const int BorderCellCount = 1;
         var grid = VoxelGrid.CreateEnclosing(
             mesh.Vertices,
             cellSize,
@@ -113,6 +106,8 @@ internal sealed class HeightField
         var columnCount = grid.ColumnCount;
         var solidSpans = new HeightFieldBuilder(grid);
 
+        // Maximum vertices of a triangle clipped to one column.
+        const int MaxClippedVertexCount = 7;
         // Reusable clipping buffers, swapped instead of copied.
         Span<Point3d> remainingPolygon = stackalloc Point3d[MaxClippedVertexCount];
         Span<Point3d> rowPolygon = stackalloc Point3d[MaxClippedVertexCount];
@@ -331,6 +326,8 @@ internal sealed class HeightField
     /// </remarks>
     public HeightField Dilate(double radius)
     {
+        // Accounts for rounding in dilation radius calculations.
+        const double RadiusTolerance = 1e-9;
         // Precomputes horizontal offsets and their corresponding vertical dilation.
         var maxCellOffset = (int)(radius + RadiusTolerance);
         var squaredRadius = radius * radius + RadiusTolerance;

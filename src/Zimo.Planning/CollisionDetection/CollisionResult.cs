@@ -10,6 +10,6 @@ public sealed record CollisionResult(
     IReadOnlyDictionary<string, int[]> CollidingPrismIndicesById)
 {
     /// <summary>Gets a value indicating whether any objects collide.</summary>
-    public bool IsCollision
+    internal bool IsCollision
         => CollidingPrismIndicesById.Count > 0;
 }

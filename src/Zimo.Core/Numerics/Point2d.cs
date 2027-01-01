@@ -41,10 +41,7 @@ public readonly record struct Point2d(double X, double Y) : IComparable<Point2d>
         => a.X * b.Y - a.Y * b.X;
 
     public static double Distance(Point2d a, Point2d b)
-    {
-        var delta = b - a;
-        return Math.Sqrt(Dot(delta, delta));
-    }
+        => (b - a).Length();
 
     /// <summary>
     /// Computes the signed 2D cross product of the vectors from
@@ -68,6 +65,10 @@ public readonly record struct Point2d(double X, double Y) : IComparable<Point2d>
             sum += point;
         return sum / points.Length;
     }
+
+    /// <summary>Returns the length of the vector.</summary>
+    public double Length()
+        => Math.Sqrt(Dot(this, this));
 
     public int CompareTo(Point2d other)
         => X != other.X ? X.CompareTo(other.X) : Y.CompareTo(other.Y);

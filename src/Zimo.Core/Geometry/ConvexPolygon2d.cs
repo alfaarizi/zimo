@@ -19,9 +19,6 @@ public readonly record struct ConvexPolygon2d
     /// <remarks>Matches Box2D's B2_MAX_POLYGON_VERTICES.</remarks>
     public const int MaxVertexCount = 8;
 
-    // Minimum sine for a left turn that is not nearly collinear.
-    private const double MinTurnSine = 1e-9;
-
     /// <summary>Gets the vertices in counterclockwise order.</summary>
     public ImmutableArray<Point2d> Vertices { get; }
 
@@ -253,6 +250,8 @@ public readonly record struct ConvexPolygon2d
             // excluding nearly collinear points.
             static bool TurnsLeft(Point2d origin, Point2d a, Point2d b)
             {
+                // Minimum sine for a left turn that is not nearly collinear.
+                const double MinTurnSine = 1e-9;
                 var deltaA = a - origin;
                 var deltaB = b - origin;
                 return Point2d.Cross(deltaA, deltaB) > MinTurnSine * Math.Sqrt(

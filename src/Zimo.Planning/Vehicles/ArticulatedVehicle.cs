@@ -23,6 +23,16 @@ public readonly record struct ArticulatedVehicle(
     public readonly AircraftInfo AircraftInfo = AircraftInfo;
 
     /// <summary>
+    /// Gets the maximum permitted hitch angle, in radians.
+    /// </summary>
+    /// <remarks>
+    /// Uses the towbar angle limit when a towbar is present. Otherwise, uses the
+    /// towing angle limit.
+    /// </remarks>
+    public double MaxHitchAngle
+        => TugInfo.MaxTowbarAngle ?? AircraftInfo.MaxTowingAngle;
+
+    /// <summary>
     /// Aligns the tug hitch or towbar end with the towed gear while preserving
     /// the tug heading.
     /// </summary>
@@ -40,8 +50,7 @@ public readonly record struct ArticulatedVehicle(
     /// </remarks>
     public ArticulatedVehicleState Connect(Pose2d tugPose, Pose2d aircraftPose)
     {
-        // Start at the towed gear and follow the towbar, if present, to the tug
-        // hitch.
+        // Starts at the aircraft's coupling point and follows the towbar to the tug.
         var heading = tugPose.Theta;
         var hitch = AircraftInfo.GetCouplingPoint(aircraftPose);
         if (TugInfo.TowbarLength is { } towbarLength)
@@ -75,6 +84,53 @@ public readonly record struct ArticulatedVehicle(
             && TugInfo.IsTowbarAngleWithinLimits(state.TowbarAngle);
 
     /// <summary>
+    /// Advances the vehicle as close to a requested arc as its articulation limits
+    /// allow.
+    /// </summary>
+    /// <param name="state">The initial vehicle state.</param>
+    /// <param name="length">
+    /// The signed distance traveled by the tug, in meters. Use zero to allow
+    /// rotation in place.
+    /// </param>
+    /// <param name="turnAngle">
+    /// The requested signed heading change, in radians.
+    /// </param>
+    /// <returns>The last state reached.</returns>
+    /// <remarks>
+    /// Changes the yaw rate to stay within the limits, and stops at the last valid
+    /// state when no yaw rate does. Based on OMPL's
+    /// <c>SpaceInformation::propagateWhileValid</c>.
+    /// </remarks>
+    public ArticulatedVehicleState PropagateWithinLimits(
+        ArticulatedVehicleState state,
+        double length,
+        double turnAngle)
+    {
+        // Maximum integration steps, in meters and radians. The angular step
+        // squared fits within LimitYawRate's margin to prevent tugs from sticking.
+        const double MaxStepLength = 0.1;
+        const double MaxStepAngle = 0.01;
+        var stepCount = (int)Math.Ceiling(Math.Max(
+            Math.Abs(length) / MaxStepLength,
+            Math.Abs(turnAngle) / MaxStepAngle));
+        var duration = 1.0 / stepCount;
+        var isWithinLimits = AreArticulationAnglesWithinLimits(state);
+        for (var stepIndex = 0; stepIndex < stepCount; stepIndex++)
+        {
+            if (LimitYawRate(state, duration, length, turnAngle) is not { } yawRate)
+                break;
+
+            var nextState = Propagate(
+                state, duration, length, yawRate, yawRate, yawRate);
+            var isNextWithinLimits = AreArticulationAnglesWithinLimits(nextState);
+            if (isWithinLimits && !isNextWithinLimits)
+                break;
+            (state, isWithinLimits) = (nextState, isNextWithinLimits);
+        }
+        return state;
+    }
+
+    /// <summary>
     /// Clamps the commanded yaw rate using tug curvature and predicted
     /// articulation angles.
     /// </summary>
@@ -95,7 +151,7 @@ public readonly record struct ArticulatedVehicle(
     /// existing violations only if they do not grow. Check the propagated state
     /// separately. Based on ros2_control's joint limiters.
     /// </remarks>
-    public double? LimitYawRate(
+    internal double? LimitYawRate(
         in ArticulatedVehicleState state,
         double duration,
         double speed,
@@ -179,7 +235,7 @@ public readonly record struct ArticulatedVehicle(
     /// rate, duration represents rotation in radians. Named after OMPL's state
     /// propagator.
     /// </remarks>
-    public ArticulatedVehicleState Propagate(
+    internal ArticulatedVehicleState Propagate(
         in ArticulatedVehicleState state,
         double duration,
         double speed,
@@ -187,18 +243,9 @@ public readonly record struct ArticulatedVehicle(
         double middleYawRate,
         double endYawRate)
     {
-        var tugPose = state.TugPose;
-        var middleTheta = tugPose.Theta
-            + duration / 24 * (5 * startYawRate + 8 * middleYawRate - endYawRate);
-        var endTheta = tugPose.Theta
-            + duration / 6 * (startYawRate + 4 * middleYawRate + endYawRate);
-        var (middleSin, middleCos) = Math.SinCos(middleTheta);
-        var endPose = new Pose2d(0, 0, endTheta);
-        var sixthDuration = duration / 6;
-        var sixthTravel = speed * sixthDuration;
-
         var (towingAngle, towbarAngle) = (state.TowingAngle, state.TowbarAngle);
         var halfDuration = duration / 2;
+        var sixthDuration = duration / 6;
         var k1 = ComputeAngleRates(towingAngle, towbarAngle, speed, startYawRate);
         var k2 = ComputeAngleRates(
             towingAngle + halfDuration * k1.TowingAngleRate,
@@ -216,13 +263,8 @@ public readonly record struct ArticulatedVehicle(
             speed,
             endYawRate);
         return new(
-            endPose with
-            {
-                X = tugPose.X + sixthTravel
-                    * (tugPose.CosTheta + 4 * middleCos + endPose.CosTheta),
-                Y = tugPose.Y + sixthTravel
-                    * (tugPose.SinTheta + 4 * middleSin + endPose.SinTheta)
-            },
+            state.TugPose.MoveAlongCurve(
+                duration, speed, startYawRate, middleYawRate, endYawRate),
             towingAngle + sixthDuration
                 * (k1.TowingAngleRate
                     + 2 * (k2.TowingAngleRate + k3.TowingAngleRate)
@@ -250,6 +292,17 @@ public readonly record struct ArticulatedVehicle(
         };
     }
 
+    /// <summary>
+    /// Returns the articulation angle at the tug's hitch, in radians.
+    /// </summary>
+    /// <param name="state">The articulated vehicle state.</param>
+    /// <remarks>
+    /// Returns the towbar angle when a towbar is present, or the towing angle
+    /// for direct coupling.
+    /// </remarks>
+    public double GetHitchAngle(in ArticulatedVehicleState state)
+        => TugInfo.TowbarLength is null ? state.TowingAngle : state.TowbarAngle;
+
     // Computes articulation angle rates without lateral slip at the towed axles.
     // Based on Altafini's n-trailer model with Michałek's off-axle hitches.
     private (double TowingAngleRate, double TowbarAngleRate) ComputeAngleRates(
@@ -259,15 +312,7 @@ public readonly record struct ArticulatedVehicle(
         double yawRate)
     {
         if (TugInfo.TowbarLength is not { } towbarLength)
-        {
-            var aircraftVelocity = ComputeTowedVelocity(
-                speed,
-                yawRate,
-                TugInfo.HitchOffset,
-                AircraftInfo.Wheelbase,
-                towingAngle);
-            return (yawRate - aircraftVelocity.YawRate, 0);
-        }
+            return (ComputeHitchAngleRate(towingAngle, speed, yawRate), 0);
 
         // With a towbar, the aircraft follows the towbar's motion at the towed gear.
         var (towbarSpeed, towbarYawRate) = ComputeTowedVelocity(
@@ -287,13 +332,29 @@ public readonly record struct ArticulatedVehicle(
             double speed,
             double yawRate,
             double hitchOffset,
-            double length,
+            double towedLength,
             double articulationAngle)
         {
             var (sin, cos) = Math.SinCos(articulationAngle);
             return (
                 speed * cos + hitchOffset * yawRate * sin,
-                (speed * sin - hitchOffset * yawRate * cos) / length);
+                (speed * sin - hitchOffset * yawRate * cos) / towedLength);
         }
+    }
+
+    /// <summary>
+    /// Computes the hitch angle rate, in radians per second, from the tug's speed
+    /// and yaw rate.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal double ComputeHitchAngleRate(
+        double hitchAngle,
+        double speed,
+        double yawRate)
+    {
+        var towedLength = TugInfo.TowbarLength ?? AircraftInfo.Wheelbase;
+        var (sin, cos) = Math.SinCos(hitchAngle);
+        return (yawRate * (towedLength + TugInfo.HitchOffset * cos) - speed * sin)
+            / towedLength;
     }
 }

@@ -9,8 +9,6 @@ namespace Zimo.UI.Editing;
 /// </summary>
 public sealed class SceneHistory(Scene scene)
 {
-    private const int MaxUndoStepCount = 100;
-
     private readonly List<ImmutableArray<BoxPrimitive>> _undoSnapshots = [];
     private readonly List<ImmutableArray<BoxPrimitive>> _redoSnapshots = [];
     private object? _mergeKey;
@@ -39,6 +37,7 @@ public sealed class SceneHistory(Scene scene)
         if (scene.Boxes.SequenceEqual(before))
             return;
 
+        const int MaxUndoStepCount = 100;
         if (_undoSnapshots.Count == MaxUndoStepCount)
             _undoSnapshots.RemoveAt(0);
         _undoSnapshots.Add(before);

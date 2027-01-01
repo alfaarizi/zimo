@@ -172,7 +172,8 @@ internal sealed class PlanningSceneMonitor
         {
             var (tug, connectedTug) = (tugs[tugIndex], connectedTugs[tugIndex]);
             // Unless only rounding would move it.
-            if (!IsNear(connectedTug.Pose, tug.Pose))
+            if (!connectedTug.Pose.IsNearlyEqualTo(
+                tug.Pose, LinearSlop, AngularSlop))
                 boxes.AddRange(MoveTug(
                     scene, tug, connectedTug.Pose, connectedTug.TowbarAngle));
             else if (CreateTowbar(
@@ -290,12 +291,8 @@ internal sealed class PlanningSceneMonitor
                         candidate.Box.HalfLength,
                         candidate.Box.HalfWidth)
                 }
-                && IsNear(current.Box.Pose, candidate.Box.Pose);
-
-        static bool IsNear(Pose2d pose, Pose2d otherPose)
-            => Math.Abs(pose.X - otherPose.X) <= LinearSlop
-                && Math.Abs(pose.Y - otherPose.Y) <= LinearSlop
-                && Math.Abs(pose.Theta - otherPose.Theta) <= AngularSlop;
+                && current.Box.Pose.IsNearlyEqualTo(
+                    candidate.Box.Pose, LinearSlop, AngularSlop);
     }
 
     /// <summary>
@@ -344,24 +341,18 @@ internal sealed class PlanningSceneMonitor
         var info = tug.Description.Info;
         var isAckermann = info.MotionModel == MotionModel.Ackermann;
         // A differential-drive tug rotates in place, any way, or while
-        // connected, as far as the articulation angle that it turns stays
-        // within its limit.
+        // connected, as far as the hitch angle stays within its limit.
         var (minAngle, maxAngle) = isAckermann
             ? (-info.MaxSteerAngle, info.MaxSteerAngle)
             : (-Math.PI, Math.PI);
         if (!isAckermann && aircraft is not null)
         {
-            var (articulationAngle, maxArticulationAngle)
-                = info.MaxTowbarAngle is { } maxTowbarAngle
-                    ? (Pose2d.NormalizeAngle(tug.TowbarAngle), maxTowbarAngle)
-                    : (
-                        tug.ComputeTowingAngle(aircraft),
-                        aircraft.Description.Info.MaxTowingAngle);
+            var vehicle = new ArticulatedVehicle(info, aircraft.Description.Info);
+            var hitchAngle = Pose2d.NormalizeAngle(vehicle.GetHitchAngle(
+                tug.GetArticulatedVehicleState(aircraft)));
             (minAngle, maxAngle) = (
-                Math.Clamp(
-                    -maxArticulationAngle - articulationAngle, -Math.PI, 0),
-                Math.Clamp(
-                    maxArticulationAngle - articulationAngle, 0, Math.PI));
+                Math.Clamp(-vehicle.MaxHitchAngle - hitchAngle, -Math.PI, 0),
+                Math.Clamp(vehicle.MaxHitchAngle - hitchAngle, 0, Math.PI));
         }
         return new(
             // The base link of a differential-drive tug, as it has no wheelbase.
@@ -390,7 +381,7 @@ internal sealed class PlanningSceneMonitor
     /// differential-drive tug rotates in place, then rolls straight. A connected
     /// tug holds an articulation angle at its limit, steering as little as needed
     /// within its own, as a driver would, and from past one, where the gizmo
-    /// can leave it, moves no further past.
+    /// can leave it, steers back toward it.
     /// </remarks>
     public void Drive(
         Scene scene,
@@ -398,12 +389,6 @@ internal sealed class PlanningSceneMonitor
         double handleAngle,
         double handleTravel)
     {
-        // The longest travel, in meters, and turn, in radians, integrated at
-        // once, named after Nav2's trajectory generator. The turn's square is
-        // within LimitYawRate's margin, so a tug pushed along a limit never sticks.
-        const double LinearGranularity = 0.1;
-        const double AngularGranularity = 0.01;
-
         if (!TryFindDrivenVehicle(vehicleId, out var tug, out var aircraft))
             return;
 
@@ -411,7 +396,7 @@ internal sealed class PlanningSceneMonitor
             ?? aircraft!.Description.Info.Wheelbase;
         // In place to the angle, then straight, or along the arc that the steered
         // axle sets as it rolls along the handle.
-        var (rotation, travel, turn)
+        var (rotationAngle, travel, turnAngle)
             = tug?.Description.Info.MotionModel == MotionModel.DifferentialDrive
                 ? (handleAngle, handleTravel, 0.0)
                 : (
@@ -420,7 +405,7 @@ internal sealed class PlanningSceneMonitor
                     handleTravel * Math.Sin(handleAngle) / wheelbase);
         if (tug is null)
         {
-            var movedPose = aircraft!.Pose.MoveAlongArc(travel, turn);
+            var movedPose = aircraft!.Pose.MoveAlongArc(travel, turnAngle);
             scene.SetBoxes(
                 [.. MoveSubtree(scene, aircraft.Id, aircraft.Pose, movedPose)]);
             return;
@@ -429,22 +414,21 @@ internal sealed class PlanningSceneMonitor
         if (aircraft is null)
         {
             var movedPose = tug.Pose
-                .MoveAlongArc(0, rotation)
-                .MoveAlongArc(travel, turn);
+                .MoveAlongArc(0, rotationAngle)
+                .MoveAlongArc(travel, turnAngle);
             scene.SetBoxes([.. MoveTug(scene, tug, movedPose, 0)]);
             return;
         }
 
         var vehicle = new ArticulatedVehicle(
             tug.Description.Info, aircraft.Description.Info);
-        var state = new ArticulatedVehicleState(
-            tug.Pose, tug.ComputeTowingAngle(aircraft), tug.TowbarAngle);
+        var state = tug.GetArticulatedVehicleState(aircraft);
         // From the state too, so it turns no full turn from the pose after.
         var aircraftPose = vehicle.GetAircraftPose(state);
-        if (rotation != 0)
-            PropagateWithinLimits(0, rotation);
+        if (rotationAngle != 0)
+            state = vehicle.PropagateWithinLimits(state, 0, rotationAngle);
         if (travel != 0)
-            PropagateWithinLimits(travel, turn);
+            state = vehicle.PropagateWithinLimits(state, travel, turnAngle);
         scene.SetBoxes(
         [
             .. MoveTug(scene, tug, state.TugPose, state.TowbarAngle),
@@ -454,31 +438,6 @@ internal sealed class PlanningSceneMonitor
                 aircraftPose,
                 vehicle.GetAircraftPose(state))
         ]);
-
-        // Advances the state along an arc, in steps that each turn as near the
-        // turn as the vehicle's limits allow, up to where none does.
-        void PropagateWithinLimits(double arcTravel, double arcTurn)
-        {
-            var stepCount = (int)Math.Ceiling(Math.Max(
-                Math.Abs(arcTravel) / LinearGranularity,
-                Math.Abs(arcTurn) / AngularGranularity));
-            var duration = 1.0 / stepCount;
-            var isWithinLimits = vehicle.AreArticulationAnglesWithinLimits(state);
-            for (var stepIndex = 0; stepIndex < stepCount; stepIndex++)
-            {
-                if (vehicle.LimitYawRate(state, duration, arcTravel, arcTurn)
-                    is not { } yawRate)
-                    break;
-
-                var nextState = vehicle.Propagate(
-                    state, duration, arcTravel, yawRate, yawRate, yawRate);
-                var isNextWithinLimits
-                    = vehicle.AreArticulationAnglesWithinLimits(nextState);
-                if (isWithinLimits && !isNextWithinLimits)
-                    break;
-                (state, isWithinLimits) = (nextState, isNextWithinLimits);
-            }
-        }
     }
 
     // The descriptions of the vehicles' packages, embedded in this assembly, by

@@ -71,7 +71,8 @@ export function createDriveHandle(camera, canvas, drive, requestRender, signal) 
         material);
     picker.visible = false;
     head.add(picker);
-    const range = new THREE.Mesh(new THREE.BufferGeometry(), rangeMaterial);
+    const range = new THREE.Mesh(
+        new THREE.CircleGeometry(HANDLE_LENGTH, 64, 0, 0), rangeMaterial);
     range.renderOrder = -1;
     range.visible = false;
 
@@ -227,7 +228,6 @@ export function createDriveHandle(camera, canvas, drive, requestRender, signal) 
         // Places the handle of a vehicle as parsed from .NET's DriveHandle
         // JSON, still turned toward a drag's target, or hides it when null.
         moveTo(nextVehicleId, nextDriveHandle) {
-            const lastDriveHandle = driveHandle;
             vehicleId = nextVehicleId;
             driveHandle = nextDriveHandle;
             handle.visible = driveHandle !== null;
@@ -240,12 +240,14 @@ export function createDriveHandle(camera, canvas, drive, requestRender, signal) 
             const { pose: { x, y, theta }, minAngle, maxAngle } = driveHandle;
             handle.position.set(x, y, 0);
             handle.rotation.z = theta;
-            // Swept by the tip.
-            if (minAngle !== lastDriveHandle?.minAngle
-                || maxAngle !== lastDriveHandle.maxAngle) {
+            // Swept by the tip. Mostly only turned, as both angles shift alike.
+            range.rotation.z = minAngle;
+            const sweepAngle = maxAngle - minAngle;
+            const { thetaLength } = range.geometry.parameters;
+            if (Math.abs(sweepAngle - thetaLength) > ANGULAR_SLOP) {
                 range.geometry.dispose();
                 range.geometry = new THREE.CircleGeometry(
-                    HANDLE_LENGTH, 64, minAngle, maxAngle - minAngle);
+                    HANDLE_LENGTH, 64, 0, sweepAngle);
             }
             turn();
         },

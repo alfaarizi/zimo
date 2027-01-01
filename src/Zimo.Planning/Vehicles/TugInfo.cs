@@ -50,7 +50,7 @@ public readonly record struct TugInfo
     /// Gets the maximum curvature in inverse meters. Differential drive permits
     /// in-place rotation and returns positive infinity.
     /// </summary>
-    public double MaxCurvature { get; }
+    internal double MaxCurvature { get; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TugInfo"/> struct.
@@ -113,7 +113,7 @@ public readonly record struct TugInfo
     /// Uses the kinematic bicycle model. Named after Autoware's
     /// calcCurvatureFromSteerAngle.
     /// </remarks>
-    public double ComputeCurvature(double steerAngle)
+    internal double ComputeCurvature(double steerAngle)
         => Math.Tan(steerAngle) / Wheelbase;
 
     /// <summary>
@@ -140,18 +140,15 @@ public readonly record struct TugInfo
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Point2d GetCouplingPoint(Pose2d tugPose, double towbarAngle)
-    {
-        var hitch = GetHitch(tugPose);
-        if (TowbarLength is not { } towbarLength)
-            return hitch;
-
-        var (sin, cos) = Math.SinCos(tugPose.Theta - towbarAngle);
-        return hitch - towbarLength * new Point2d(cos, sin);
-    }
+        => TowbarLength is { } towbarLength
+            ? GetTowbarPose(tugPose, towbarAngle)
+                .TransformPoint(new(-towbarLength, 0))
+            : GetHitch(tugPose);
 
     /// <summary>
     /// Returns the towbar pose at the tug hitch, facing away from the towed gear.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Pose2d GetTowbarPose(Pose2d tugPose, double towbarAngle)
     {
         var (x, y) = GetHitch(tugPose);
