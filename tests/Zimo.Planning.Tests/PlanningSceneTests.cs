@@ -1,5 +1,4 @@
 using Zimo.Core.Geometry;
-using Zimo.Core.Numerics;
 using Zimo.Planning.CollisionDetection;
 using Zimo.Planning.Vehicles;
 

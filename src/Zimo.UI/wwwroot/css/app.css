@@ -1,11 +1,3 @@
-@import url('/_content/Microsoft.FluentUI.AspNetCore.Components/css/reboot.css');
-
-.content {
-  padding: 0.5rem 1.5rem;
-  width: 100%;
-  min-height: 100%;
-}
-
 /* The scene tree's width, shared by the workspace and its skeleton, and the
    viewport's background, which viewport.js reads. */
 :root {
@@ -17,11 +9,6 @@
    Fluent UI's body rule, which loads later. */
 html body {
   background-color: var(--viewport-color);
-}
-
-#main-menu {
-  padding-top: 12px;
-  height: 100%;
 }
 
 /* Outranks the layout's own header rule, which loads later. */
@@ -39,31 +26,6 @@ html body {
 .fluent-layout-item[area="header"] fluent-text {
   text-box: trim-both cap alphabetic;
 }
-
-.fluent-layout-item[area="footer"] {
-  align-items: center;
-  padding: 10px 10px;
-}
-
-  .fluent-layout-item[area="footer"] fluent-link {
-    color: var(--colorNeutralForeground1);
-    text-decoration: none;
-  }
-
-    .fluent-layout-item[area="footer"] fluent-link:focus {
-      outline: -webkit-focus-ring-color auto 1px;
-      outline-offset: 3px;
-    }
-
-    .fluent-layout-item[area="footer"] fluent-link:hover {
-      text-decoration: underline;
-    }
-
-.alert {
-  border: 1px dashed var(--colorBrandForeground1);
-  padding: 5px;
-}
-
 
 #blazor-error-ui {
   background: lightyellow;

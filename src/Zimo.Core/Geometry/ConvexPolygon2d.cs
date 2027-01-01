@@ -339,18 +339,4 @@ public readonly record struct ConvexPolygon2d
                 ? new(vertices)
                 : null;
     }
-
-    /// <summary>
-    /// Indicates whether two polygons have the same vertices in the same order.
-    /// </summary>
-    public bool Equals(ConvexPolygon2d other)
-        => Vertices.AsSpan().SequenceEqual(other.Vertices.AsSpan());
-
-    public override int GetHashCode()
-    {
-        var hash = new HashCode();
-        foreach (var vertex in Vertices.AsSpan())
-            hash.Add(vertex);
-        return hash.ToHashCode();
-    }
 }

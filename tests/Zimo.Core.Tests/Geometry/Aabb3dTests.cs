@@ -1,5 +1,4 @@
 using Zimo.Core.Geometry;
-using Zimo.Core.Numerics;
 
 namespace Zimo.Core.Tests.Geometry;
 
