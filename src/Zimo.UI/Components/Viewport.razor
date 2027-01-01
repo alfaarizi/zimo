@@ -171,10 +171,7 @@
                     continue;
                 if (box != lastBox with
                     {
-                        Box = new(
-                            box.Box.Pose,
-                            lastBox.Box.HalfLength,
-                            lastBox.Box.HalfWidth)
+                        Box = lastBox.Box with { Pose = box.Box.Pose }
                     })
                     return null;
                 movedPosesById[box.Id] = box.Box.Pose;
@@ -219,18 +216,14 @@
             new(pivot.X, pivot.Y, 0),
             new(pivot.X + offset.X, pivot.Y + offset.Y, angle));
         History.Record(
-            () => Scene.Edit(Selection.SelectedIds, primitive =>
+            () => Scene.Edit(Selection.SelectedIds, primitive => primitive with
             {
-                var box = primitive.Box;
-                return primitive with
+                Box = primitive.Box with
                 {
-                    Box = new(
-                        _drag.StartPoses
-                            .GetValueOrDefault(primitive.Id, box.Pose)
-                            .MoveWith(default, _drag.Motion),
-                        box.HalfLength,
-                        box.HalfWidth)
-                };
+                    Pose = _drag.StartPoses
+                        .GetValueOrDefault(primitive.Id, primitive.Box.Pose)
+                        .MoveWith(default, _drag.Motion)
+                }
             }),
             (nameof(Transform), dragId));
 

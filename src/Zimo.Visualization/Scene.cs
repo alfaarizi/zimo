@@ -52,13 +52,6 @@ public sealed class Scene
         SetBoxes(new BoxPrimitive(id, box, style ?? DefaultStyle));
     }
 
-    public void SetBox(string id, Aabb2d box, VisualStyle? style = null)
-    {
-        var halfExtent = 0.5 * (box.Max - box.Min);
-        var (x, y) = box.Min + halfExtent;
-        SetBox(id, new Obb2d(new(x, y, 0), halfExtent.X, halfExtent.Y), style);
-    }
-
     /// <summary>Sets the boxes, then applies the rules once.</summary>
     public void SetBoxes(params ReadOnlySpan<BoxPrimitive> boxes)
     {
@@ -107,9 +100,6 @@ public sealed class Scene
         ApplyRules();
     }
 
-    public void SetStyle(string id, VisualStyle style)
-        => SetBoxes(_boxesById[id] with { Style = style });
-
     /// <summary>
     /// Adds a rule, to apply now and after every change but those of rules,
     /// in the order added.
@@ -119,27 +109,6 @@ public sealed class Scene
         ArgumentNullException.ThrowIfNull(rule);
         _rules.Add(rule);
         ApplyRules();
-    }
-
-    public bool Remove(string id)
-    {
-        if (!_boxesById.Remove(id))
-            return false;
-        MembershipVersion++;
-        Version++;
-        ApplyRules();
-        return true;
-    }
-
-    /// <summary>Removes every box and rule.</summary>
-    public void Clear()
-    {
-        _rules.Clear();
-        if (_boxesById.Count == 0)
-            return;
-        _boxesById.Clear();
-        MembershipVersion++;
-        Version++;
     }
 
     /// <summary>

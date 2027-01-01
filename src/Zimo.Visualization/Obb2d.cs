@@ -9,17 +9,25 @@ namespace Zimo.Visualization;
 /// </summary>
 public readonly record struct Obb2d
 {
-    public Pose2d Pose { get; }
+    public Pose2d Pose
+    {
+        get;
+        init
+        {
+            if (!double.IsFinite(value.X)
+                || !double.IsFinite(value.Y)
+                || !double.IsFinite(value.Theta))
+                throw new ArgumentException("Invalid pose.", nameof(value));
+            field = value;
+        }
+    }
+
     public double HalfLength { get; }
     public double HalfWidth { get; }
 
     [JsonConstructor]
     public Obb2d(Pose2d pose, double halfLength, double halfWidth)
     {
-        if (!double.IsFinite(pose.X)
-            || !double.IsFinite(pose.Y)
-            || !double.IsFinite(pose.Theta))
-            throw new ArgumentException("Invalid pose.", nameof(pose));
         if (!double.IsFinite(halfLength) || halfLength < 0)
             throw new ArgumentOutOfRangeException(nameof(halfLength));
         if (!double.IsFinite(halfWidth) || halfWidth < 0)
@@ -29,15 +37,15 @@ public readonly record struct Obb2d
         HalfWidth = halfWidth;
     }
 
-    public Aabb2d GetAabb()
+    /// <summary>Gets the smallest axis-aligned box that encloses the box.</summary>
+    public Obb2d GetAabb()
     {
         var absSinTheta = Math.Abs(Pose.SinTheta);
         var absCosTheta = Math.Abs(Pose.CosTheta);
-        var center = new Point2d(Pose.X, Pose.Y);
-        var halfExtent = new Point2d(
+        return new(
+            new(Pose.X, Pose.Y, 0),
             absCosTheta * HalfLength + absSinTheta * HalfWidth,
             absSinTheta * HalfLength + absCosTheta * HalfWidth);
-        return new(center - halfExtent, center + halfExtent);
     }
 
     /// <summary>

@@ -124,7 +124,7 @@ internal sealed class PlanningSceneMonitor
                 })
                 continue;
 
-            var colliderId = GetColliderId(box.Id);
+            var colliderId = SceneExtensions.GetColliderId(box.Id);
             var modelPose = box.GetModelPose();
             if (_tugDescriptionsByUrl.TryGetValue(url, out var tugDescription))
             {
@@ -138,7 +138,7 @@ internal sealed class PlanningSceneMonitor
                         Description: { Towbar: { } towbar } description
                     })
                 {
-                    var towbarColliderId = GetColliderId(towbarId);
+                    var towbarColliderId = SceneExtensions.GetColliderId(towbarId);
                     vehicleColliderIds.Add(towbarColliderId);
                     if (!HasCollider(towbarColliderId))
                         tug = tug with
@@ -286,10 +286,7 @@ internal sealed class PlanningSceneMonitor
             => scene.TryGetBox(candidate.Id, out var current)
                 && current == candidate with
                 {
-                    Box = new(
-                        current.Box.Pose,
-                        candidate.Box.HalfLength,
-                        candidate.Box.HalfWidth)
+                    Box = candidate.Box with { Pose = current.Box.Pose }
                 }
                 && current.Box.Pose.IsNearlyEqualTo(
                     candidate.Box.Pose, LinearSlop, AngularSlop);
@@ -304,7 +301,7 @@ internal sealed class PlanningSceneMonitor
             collision => _planningScene.CollisionObjectsById.ContainsKey(
                 collision.Key)
                     ? collision.Key
-                    : GetColliderId(collision.Key),
+                    : SceneExtensions.GetColliderId(collision.Key),
             collision => collision.Value);
 
     /// <summary>Finds the ids of the towbars past their max angles.</summary>
@@ -349,7 +346,8 @@ internal sealed class PlanningSceneMonitor
         {
             var vehicle = new ArticulatedVehicle(info, aircraft.Description.Info);
             var hitchAngle = Pose2d.NormalizeAngle(vehicle.GetHitchAngle(
-                tug.GetArticulatedVehicleState(aircraft)));
+                ArticulatedVehicleState.CreateFromPoses(
+                    tug.Pose, aircraft.Pose, tug.TowbarAngle)));
             (minAngle, maxAngle) = (
                 Math.Clamp(-vehicle.MaxHitchAngle - hitchAngle, -Math.PI, 0),
                 Math.Clamp(vehicle.MaxHitchAngle - hitchAngle, 0, Math.PI));
@@ -422,7 +420,8 @@ internal sealed class PlanningSceneMonitor
 
         var vehicle = new ArticulatedVehicle(
             tug.Description.Info, aircraft.Description.Info);
-        var state = tug.GetArticulatedVehicleState(aircraft);
+        var state = ArticulatedVehicleState.CreateFromPoses(
+            tug.Pose, aircraft.Pose, tug.TowbarAngle);
         // From the state too, so it turns no full turn from the pose after.
         var aircraftPose = vehicle.GetAircraftPose(state);
         if (rotationAngle != 0)
@@ -464,9 +463,6 @@ internal sealed class PlanningSceneMonitor
         }
     }
 
-    private static string GetColliderId(string vehicleId)
-        => $"{vehicleId}/{SceneExtensions.PrismsPath}";
-
     // A tug's towbar part, if any, from its hitch at the towbar angle.
     private static BoxPrimitive? CreateTowbar(
         Tug tug,
@@ -501,10 +497,9 @@ internal sealed class PlanningSceneMonitor
         BoxPrimitive placedBox,
         IReadOnlyList<BoxPrimitive> boxes)
     {
-        var partIdPrefix = $"{placedBox.Id}/";
         List<BoxPrimitive> placedBoxes = [placedBox];
         foreach (var box in boxes)
-            if (box.Id.StartsWith(partIdPrefix, StringComparison.Ordinal))
+            if (ScenePath.IsDescendant(box.Id, placedBox.Id))
                 placedBoxes.Add(box with { Box = placedBox.Box });
         return placedBoxes;
     }
@@ -517,17 +512,15 @@ internal sealed class PlanningSceneMonitor
         Pose2d before,
         Pose2d after)
     {
-        var partIdPrefix = $"{id}/";
         List<BoxPrimitive> movedBoxes = [];
         foreach (var box in scene.Boxes)
-            if (box.Id == id
-                || box.Id.StartsWith(partIdPrefix, StringComparison.Ordinal))
+            if (box.Id == id || ScenePath.IsDescendant(box.Id, id))
                 movedBoxes.Add(box with
                 {
-                    Box = new(
-                        box.Box.Pose.MoveWith(before, after),
-                        box.Box.HalfLength,
-                        box.Box.HalfWidth)
+                    Box = box.Box with
+                    {
+                        Pose = box.Box.Pose.MoveWith(before, after)
+                    }
                 });
         return movedBoxes;
     }
@@ -548,10 +541,7 @@ internal sealed class PlanningSceneMonitor
         // Set after, and so over, those moved rigidly.
         movedBoxes.Add(box with
         {
-            Box = new(
-                new(x, y, modelPose.Theta),
-                box.Box.HalfLength,
-                box.Box.HalfWidth)
+            Box = box.Box with { Pose = new(x, y, modelPose.Theta) }
         });
         if (CreateTowbar(tug, movedPose, towbarAngle) is { } towbar)
             movedBoxes.AddRange(PlaceWithParts(towbar, movedBoxes));

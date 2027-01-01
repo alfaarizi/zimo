@@ -50,6 +50,10 @@ public readonly record struct TugInfo
     /// Gets the maximum curvature in inverse meters. Differential drive permits
     /// in-place rotation and returns positive infinity.
     /// </summary>
+    /// <remarks>
+    /// Uses the kinematic bicycle model, as in Autoware's
+    /// calcCurvatureFromSteerAngle.
+    /// </remarks>
     internal double MaxCurvature { get; }
 
     /// <summary>
@@ -101,20 +105,9 @@ public readonly record struct TugInfo
         TowbarLength = towbarLength;
         MaxTowbarAngle = maxTowbarAngle;
         MaxCurvature = motionModel == MotionModel.Ackermann
-            ? ComputeCurvature(maxSteerAngle)
+            ? Math.Tan(maxSteerAngle) / wheelbase
             : double.PositiveInfinity;
     }
-
-    /// <summary>
-    /// Computes the Ackermann path curvature in inverse meters.
-    /// </summary>
-    /// <param name="steerAngle">The steering angle, in radians.</param>
-    /// <remarks>
-    /// Uses the kinematic bicycle model. Named after Autoware's
-    /// calcCurvatureFromSteerAngle.
-    /// </remarks>
-    internal double ComputeCurvature(double steerAngle)
-        => Math.Tan(steerAngle) / Wheelbase;
 
     /// <summary>
     /// Tests whether the normalized towbar angle is within the tug's limit.

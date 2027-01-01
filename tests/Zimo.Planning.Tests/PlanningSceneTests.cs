@@ -61,12 +61,12 @@ public class PlanningSceneTests
     {
         var scene = new PlanningScene();
         scene.Update([new("a", Cube, default), new("b", Cube, default)], [], []);
-        Assert.True(scene.CheckCollision().IsCollision);
+        Assert.NotEmpty(scene.CheckCollision().CollidingPrismIndicesById);
 
         scene.Update([new("b", Cube, default)], [], []);
 
         Assert.Equal(["b"], scene.CollisionObjectsById.Keys);
-        Assert.False(scene.CheckCollision().IsCollision);
+        Assert.Empty(scene.CheckCollision().CollidingPrismIndicesById);
     }
 
     [Theory]
@@ -101,7 +101,9 @@ public class PlanningSceneTests
                     new("aircraft", AircraftDescription, default)
                 ]);
 
-            Assert.Equal(isCollision, scene.CheckCollision().IsCollision);
+            Assert.Equal(
+                isCollision,
+                scene.CheckCollision().CollidingPrismIndicesById.Count > 0);
         }
     }
 
@@ -149,7 +151,7 @@ public class PlanningSceneTests
                     default)
             ]);
 
-        Assert.True(scene.CheckCollision().IsCollision);
+        Assert.NotEmpty(scene.CheckCollision().CollidingPrismIndicesById);
     }
 
     [Fact]
@@ -179,7 +181,7 @@ public class PlanningSceneTests
         var otherTug = new Tug("otherTug", TugDescription, new(0, 50, 0));
         Aircraft[] aircraft = [new("aircraft", AircraftDescription, default)];
         scene.Update([], [tug, otherTug], aircraft);
-        Assert.False(scene.CheckCollision().IsCollision);
+        Assert.Empty(scene.CheckCollision().CollidingPrismIndicesById);
 
         scene.Update(
             [], [tug, otherTug with { TowedAircraftId = "aircraft" }], aircraft);
@@ -239,7 +241,7 @@ public class PlanningSceneTests
         var towbar = TowbarTugDescription.Towbar!;
         Aircraft[] aircraft = [new("aircraft", AircraftDescription, default)];
         scene.Update([], [tug], aircraft);
-        Assert.True(scene.CheckCollision().IsCollision);
+        Assert.NotEmpty(scene.CheckCollision().CollidingPrismIndicesById);
 
         scene.Update(
             [],
@@ -254,7 +256,7 @@ public class PlanningSceneTests
             ],
             aircraft);
 
-        Assert.False(scene.CheckCollision().IsCollision);
+        Assert.Empty(scene.CheckCollision().CollidingPrismIndicesById);
     }
 
     [Fact]
@@ -282,7 +284,7 @@ public class PlanningSceneTests
             [new("tug", TugDescription with { CollisionShape = null }, default)],
             []);
 
-        Assert.False(scene.CheckCollision().IsCollision);
+        Assert.Empty(scene.CheckCollision().CollidingPrismIndicesById);
     }
 
     private static ConvexPrism3d CreateCube(double x)

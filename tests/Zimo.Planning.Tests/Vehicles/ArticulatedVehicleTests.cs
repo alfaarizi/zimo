@@ -460,6 +460,15 @@ public class ArticulatedVehicleTests
     }
 
     [Fact]
+    public void CreateFromPoses_HeadingsAFullTurnApart_IsInLine()
+    {
+        var state = ArticulatedVehicleState.CreateFromPoses(
+            new(0, 0, Math.Tau), aircraftPose: default);
+
+        Assert.Equal(0, state.TowingAngle, 1e-9);
+    }
+
+    [Fact]
     public void Transform_StateInAFrame_CarriesTheAircraftWithIt()
     {
         var vehicle = Playground.CreateArticulatedVehicle("eagle_ett_12");

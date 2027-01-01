@@ -6,8 +6,12 @@ namespace Zimo.UI.Editing;
 
 internal static class SceneExtensions
 {
-    /// <summary>The path, under an object, of its collider's prisms.</summary>
-    public const string PrismsPath = "collider/prisms";
+    // The path, under an object, of its collider's prisms.
+    private const string PrismsPath = "collider/prisms";
+
+    /// <summary>Gets the id of an object's collider prisms.</summary>
+    public static string GetColliderId(string id)
+        => $"{id}/{PrismsPath}";
 
     /// <summary>
     /// Determines whether any object of <paramref name="ids"/> or its
@@ -143,7 +147,7 @@ internal static class SceneExtensions
         => scene.Boxes.Where(
             box => box.Style is { Model: not null, Display: ModelDisplayMode.Mesh }
                 && ScenePath.GetAncestorsAndSelf(box.Id).Any(ids.Contains)
-                && !scene.Contains($"{box.Id}/{PrismsPath}"));
+                && !scene.Contains(GetColliderId(box.Id)));
 
     // The ids at or above an object's.
     private static HashSet<string> GetUsedIds(Scene scene)

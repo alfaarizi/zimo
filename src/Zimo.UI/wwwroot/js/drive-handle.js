@@ -1,6 +1,6 @@
 import * as THREE from '../lib/three/three.js';
 import { FLOOR_PLANE, HIGHLIGHT_COLOR } from './gizmo.js';
-import { getNormalizedPointer } from './picking.js';
+import { aimRaycaster } from './picking.js';
 
 // The fan of its range is faint under the pointer.
 const RANGE_OPACITY = 0.12;
@@ -83,7 +83,6 @@ export function createDriveHandle(camera, canvas, drive, requestRender, signal) 
     handle.renderOrder = 1;
     handle.visible = false;
 
-    const pointerPosition = new THREE.Vector2();
     const raycaster = new THREE.Raycaster();
     const hitPoint = new THREE.Vector3();
     let vehicleId = null;
@@ -92,21 +91,16 @@ export function createDriveHandle(camera, canvas, drive, requestRender, signal) 
     let drag = null;
     let dragCount = 0;
 
-    function aim(event) {
-        getNormalizedPointer(event, canvas, pointerPosition);
-        raycaster.setFromCamera(pointerPosition, camera);
-    }
-
     function isPointerOnHead(event) {
         if (!handle.visible)
             return false;
 
-        aim(event);
+        aimRaycaster(raycaster, event, canvas, camera);
         return raycaster.intersectObject(picker, false).length > 0;
     }
 
     function getFloorPoint(event) {
-        aim(event);
+        aimRaycaster(raycaster, event, canvas, camera);
         return raycaster.ray.intersectPlane(FLOOR_PLANE, hitPoint);
     }
 

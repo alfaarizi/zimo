@@ -1,5 +1,5 @@
 import * as THREE from '../lib/three/three.js';
-import { getNormalizedPointer } from './picking.js';
+import { aimRaycaster } from './picking.js';
 
 export const FLOOR_PLANE = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
 // Amber, apart from the axis colors.
@@ -46,7 +46,6 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
 
     const pivot = gizmo.position;
     const viewDirection = new THREE.Vector3();
-    const pointer = new THREE.Vector2();
     const raycaster = new THREE.Raycaster();
     const hitPoint = new THREE.Vector3();
     const planeNormal = new THREE.Vector3();
@@ -87,16 +86,11 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
         square.visible = ring.visible = Math.abs(viewDirection.z) > 0.1;
     }
 
-    function aim(event) {
-        getNormalizedPointer(event, canvas, pointer);
-        raycaster.setFromCamera(pointer, camera);
-    }
-
     function pickHandle(event) {
         if (!gizmo.visible)
             return null;
 
-        aim(event);
+        aimRaycaster(raycaster, event, canvas, camera);
         return handles.find(handle => handle.visible && raycaster
             .intersectObject(handle.children[0], false).length) ?? null;
     }
@@ -160,7 +154,7 @@ export function createGizmo(camera, canvas, transform, requestRender, signal) {
         if (event.pointerId !== drag.pointerId)
             return;
 
-        aim(event);
+        aimRaycaster(raycaster, event, canvas, camera);
         if (!raycaster.ray.intersectPlane(drag.plane, hitPoint))
             return;
 

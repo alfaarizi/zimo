@@ -30,7 +30,10 @@ internal static class ScenePath
     }
 
     public static bool IsDescendant(string path, string ancestor)
-        => GetAncestorsAndSelf(path).Skip(1).Contains(ancestor);
+        => path.Length > ancestor.Length
+            && (ancestor.Length == 0
+                || path[ancestor.Length] == '/'
+                    && path.StartsWith(ancestor, StringComparison.Ordinal));
 
     // A '/' separates only between non-empty segments, so no name is empty.
     private static int IndexOfSeparator(string path)

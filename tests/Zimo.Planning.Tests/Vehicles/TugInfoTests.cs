@@ -30,23 +30,6 @@ public class TugInfoTests
     }
 
     [Theory]
-    [InlineData(0, 0)]
-    [InlineData(Math.PI / 4, 0.5)]
-    [InlineData(-Math.PI / 4, -0.5)]
-    public void ComputeCurvature_SteerAngle_IsItsTanOverTheWheelbase(
-        double steerAngle,
-        double expected)
-    {
-        var tugInfo = new TugInfo(
-            MotionModel.Ackermann,
-            hitchOffset: 0,
-            wheelbase: 2,
-            maxSteerAngle: 1);
-
-        Assert.Equal(expected, tugInfo.ComputeCurvature(steerAngle), 1e-12);
-    }
-
-    [Theory]
     [InlineData(1, true)]
     [InlineData(-1, true)]
     [InlineData(1.01, false)]

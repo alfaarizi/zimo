@@ -7,9 +7,4 @@ namespace Zimo.Planning.CollisionDetection;
 /// </param>
 /// <remarks>Based on MoveIt's CollisionResult.</remarks>
 public sealed record CollisionResult(
-    IReadOnlyDictionary<string, int[]> CollidingPrismIndicesById)
-{
-    /// <summary>Gets a value indicating whether any objects collide.</summary>
-    internal bool IsCollision
-        => CollidingPrismIndicesById.Count > 0;
-}
+    IReadOnlyDictionary<string, int[]> CollidingPrismIndicesById);

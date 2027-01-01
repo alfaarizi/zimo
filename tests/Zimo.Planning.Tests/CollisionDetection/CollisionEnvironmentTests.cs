@@ -30,7 +30,9 @@ public class CollisionEnvironmentTests
             new("b", cube, new(0, distance, 0))
         ]);
 
-        Assert.Equal(isCollision, result.IsCollision);
+        Assert.Equal(
+            isCollision,
+            result.CollidingPrismIndicesById.Count > 0);
     }
 
     [Fact]
@@ -81,7 +83,7 @@ public class CollisionEnvironmentTests
         var sameResult = CheckWithObjectAt(11);
         var changedResult = CheckWithObjectAt(1);
 
-        Assert.True(result.IsCollision);
+        Assert.NotEmpty(result.CollidingPrismIndicesById);
         Assert.Same(result, sameResult);
         Assert.Contains("moving", changedResult.CollidingPrismIndicesById.Keys);
 

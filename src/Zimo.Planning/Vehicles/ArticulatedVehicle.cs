@@ -83,13 +83,13 @@ public readonly record struct ArticulatedVehicle(
             hitch += towbarLength * new Point2d(cos, sin);
         }
 
-        return new(
+        return ArticulatedVehicleState.CreateFromPoses(
             tugPose with
             {
                 X = hitch.X + TugInfo.HitchOffset * tugPose.CosTheta,
                 Y = hitch.Y + TugInfo.HitchOffset * tugPose.SinTheta
             },
-            Pose2d.NormalizeAngle(heading - aircraftPose.Theta),
+            aircraftPose,
             Pose2d.NormalizeAngle(tugPose.Theta - heading));
     }
 
@@ -369,22 +369,6 @@ public readonly record struct ArticulatedVehicle(
             AircraftInfo.Wheelbase,
             towingAngle);
         return (towbarYawRate - aircraftYawRate, yawRate - towbarYawRate);
-
-        // Computes the towed axle speed and yaw rate from the leading unit's motion.
-        // The hitch offset is positive behind the leading axle.
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static (double Speed, double YawRate) ComputeTowedVelocity(
-            double speed,
-            double yawRate,
-            double hitchOffset,
-            double towedLength,
-            double articulationAngle)
-        {
-            var (sin, cos) = Math.SinCos(articulationAngle);
-            return (
-                speed * cos + hitchOffset * yawRate * sin,
-                (speed * sin - hitchOffset * yawRate * cos) / towedLength);
-        }
     }
 
     /// <summary>
@@ -396,11 +380,27 @@ public readonly record struct ArticulatedVehicle(
         double hitchAngle,
         double speed,
         double yawRate)
+        => yawRate - ComputeTowedVelocity(
+            speed,
+            yawRate,
+            TugInfo.HitchOffset,
+            TugInfo.TowbarLength ?? AircraftInfo.Wheelbase,
+            hitchAngle).YawRate;
+
+    // Computes the towed axle speed and yaw rate from the leading unit's motion.
+    // The hitch offset is positive behind the leading axle.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static (double Speed, double YawRate) ComputeTowedVelocity(
+        double speed,
+        double yawRate,
+        double hitchOffset,
+        double towedLength,
+        double articulationAngle)
     {
-        var towedLength = TugInfo.TowbarLength ?? AircraftInfo.Wheelbase;
-        var (sin, cos) = Math.SinCos(hitchAngle);
-        return (yawRate * (towedLength + TugInfo.HitchOffset * cos) - speed * sin)
-            / towedLength;
+        var (sin, cos) = Math.SinCos(articulationAngle);
+        return (
+            speed * cos + hitchOffset * yawRate * sin,
+            (speed * sin - hitchOffset * yawRate * cos) / towedLength);
     }
 
     /// <summary>

@@ -27,17 +27,4 @@ public sealed record Tug(
     /// </summary>
     public string? TowbarId
         => Description.Towbar is null ? null : $"{Id}/towbar";
-
-    /// <summary>
-    /// Returns the articulated state of the tug and its towed aircraft.
-    /// </summary>
-    /// <param name="aircraft">The aircraft being towed.</param>
-    /// <returns>
-    /// The coupled state, with the towing angle normalized to [-pi, pi].
-    /// </returns>
-    public ArticulatedVehicleState GetArticulatedVehicleState(Aircraft aircraft)
-        => new(
-            Pose,
-            Pose2d.NormalizeAngle(Pose.Theta - TowbarAngle - aircraft.Pose.Theta),
-            TowbarAngle);
 }

@@ -61,9 +61,10 @@ internal sealed record ContinuousCurvatureTurn(
                 -tugInfo.HitchOffset / (tugInfo.TowbarLength ?? wheelbase), 0, 1)));
 
         // Reserves curvature capacity to change the hitch angle during transitions.
+        // At unit speed, the yaw rate is the path curvature.
         const double MaxHoldingShare = 0.9;
         const double ReductionFactor = 0.9;
-        while (ComputeHoldingCurvature(maxHitchAngle)
+        while (vehicle.ComputeYawRate(maxHitchAngle, speed: 1, hitchAngleRate: 0)
             > MaxHoldingShare * tugInfo.MaxCurvature)
             maxHitchAngle *= ReductionFactor;
 
@@ -75,14 +76,10 @@ internal sealed record ContinuousCurvatureTurn(
             return null;
 
         return new(
-            ComputeHoldingCurvature(hitchAngle),
+            vehicle.ComputeYawRate(hitchAngle, speed: 1, hitchAngleRate: 0),
             entryCurve.Length + exitCurve.Length,
             entryCurve.States,
             exitCurve.States);
-
-        // At unit speed, the yaw rate is the path curvature.
-        double ComputeHoldingCurvature(double heldHitchAngle)
-            => vehicle.ComputeYawRate(heldHitchAngle, speed: 1, hitchAngleRate: 0);
 
         // Generates the transition from a straight line to the arc, or from the arc
         // back to a straight line. Returns null if the towing angle would exceed its

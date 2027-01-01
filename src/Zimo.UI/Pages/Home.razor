@@ -95,9 +95,9 @@
 
             var isColliding = scene.TryGetBox("obstacle", out var obstacle)
                 && vehicle.Box.Intersects(obstacle.Box);
-            scene.SetStyle(
-                "vehicle",
-                vehicle.Style with { Color = isColliding ? 0xc45348u : 0x269568u });
+            var color = isColliding ? 0xc45348u : 0x269568u;
+            scene.SetBoxes(
+                vehicle with { Style = vehicle.Style with { Color = color } });
             scene.SetBox("vehicle/bounds", vehicle.Box.GetAabb());
         });
         if (state is not null)

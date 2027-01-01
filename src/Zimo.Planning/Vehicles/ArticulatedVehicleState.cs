@@ -23,6 +23,26 @@ public readonly record struct ArticulatedVehicleState(
     double TowingAngle,
     double TowbarAngle = 0)
 {
+    /// <summary>
+    /// Creates the state of a coupled tug and aircraft from their poses.
+    /// </summary>
+    /// <param name="tugPose">The pose of the tug's base link.</param>
+    /// <param name="aircraftPose">The pose of the aircraft's base link.</param>
+    /// <param name="towbarAngle">
+    /// The tug heading minus the towbar heading, in radians. Zero without a towbar.
+    /// </param>
+    /// <returns>
+    /// The coupled state, with the towing angle normalized to [-pi, pi].
+    /// </returns>
+    public static ArticulatedVehicleState CreateFromPoses(
+        Pose2d tugPose,
+        Pose2d aircraftPose,
+        double towbarAngle = 0)
+        => new(
+            tugPose,
+            Pose2d.NormalizeAngle(tugPose.Theta - towbarAngle - aircraftPose.Theta),
+            towbarAngle);
+
     /// <summary>Transforms the state from local to world coordinates.</summary>
     /// <param name="frame">The local frame's pose in world coordinates.</param>
     /// <remarks>

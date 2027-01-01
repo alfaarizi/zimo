@@ -16,14 +16,12 @@ public class SceneTests
         var boxes = scene.Boxes;
 
         scene.SetBox("a", new Obb2d(new(1, 0, 0), 1, 1));
-        scene.Remove("b");
+        scene.Delete(new HashSet<string> { "b" });
 
         Assert.Equal([1], scene.Boxes.Select(changed => changed.Box.Pose.X));
         Assert.Equal([0, 0], boxes.Select(earlier => earlier.Box.Pose.X));
         scene.ReplaceBoxes(boxes.AsSpan());
         Assert.Equal<BoxPrimitive>(boxes, scene.Boxes);
-        scene.Clear();
-        Assert.Empty(scene.Boxes);
     }
 
     [Fact]

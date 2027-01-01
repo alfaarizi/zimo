@@ -2,6 +2,7 @@ using Zimo.Core.Geometry;
 using Zimo.Core.Numerics;
 using Zimo.Planning.CollisionDetection;
 using Zimo.Planning.Vehicles;
+using Zimo.UI.Editing;
 using Zimo.UI.Planning;
 using Zimo.Visualization;
 using Zimo.Visualization.Primitives;
@@ -70,10 +71,7 @@ public class PlanningSceneMonitorTests
         tow.Scene.SetBoxes(aircraft with
         {
             Id = "other",
-            Box = new(
-                new(pose.X + 0.3, pose.Y, pose.Theta),
-                aircraft.Box.HalfLength,
-                aircraft.Box.HalfWidth)
+            Box = aircraft.Box with { Pose = pose with { X = pose.X + 0.3 } }
         });
 
         Assert.InRange(tow.HoldError, 0, 1e-9);
@@ -195,7 +193,7 @@ public class PlanningSceneMonitorTests
         AssertEqual(
             tow.TugPose.TransformPose(new(wheelbase, 0, 0)),
             tow.Monitor.GetDriveHandle("tug")!.Value.Pose);
-        tow.Scene.Remove("tug");
+        tow.Scene.Delete(new HashSet<string> { "tug" });
         AssertEqual(
             tow.AircraftPose.TransformPose(new(1.651, 0, 0)),
             tow.Monitor.GetDriveHandle("aircraft")!.Value.Pose);
@@ -240,10 +238,10 @@ public class PlanningSceneMonitorTests
         var pose = aircraft.Box.Pose;
         tow.Scene.SetBoxes(aircraft with
         {
-            Box = new(
-                new(pose.X, pose.Y, pose.Theta + Math.Tau),
-                aircraft.Box.HalfLength,
-                aircraft.Box.HalfWidth)
+            Box = aircraft.Box with
+            {
+                Pose = new(pose.X, pose.Y, pose.Theta + Math.Tau)
+            }
         });
 
         tow.Drive("tug", 0, 1);
@@ -319,7 +317,7 @@ public class PlanningSceneMonitorTests
         var tow = isAircraft
             ? new Tow("lektro_ap8800sda_ez", name)
             : new Tow(name, "cessna_172");
-        tow.Scene.Remove(isAircraft ? "tug" : "aircraft");
+        tow.Scene.Delete(new HashSet<string> { isAircraft ? "tug" : "aircraft" });
         var pose = isAircraft ? tow.AircraftPose : tow.TugPose;
         var angle = degrees * Degree;
         // The steered axle rolls by the travel, at the angle.
@@ -432,7 +430,7 @@ public class PlanningSceneMonitorTests
             ["obstacle", "tug/collider/prisms", "aircraft/collider/prisms"],
             tow.Monitor.CheckCollision().Keys);
 
-        tow.Scene.Remove("tug/collider/prisms");
+        tow.Scene.Delete(new HashSet<string> { "tug/collider/prisms" });
 
         Assert.Equal(
             ["obstacle", "aircraft/collider/prisms"],
@@ -455,7 +453,7 @@ public class PlanningSceneMonitorTests
             ],
             tow.Monitor.CheckCollision().Keys);
 
-        tow.Scene.Remove("tug/towbar/collider/prisms");
+        tow.Scene.Delete(new HashSet<string> { "tug/towbar/collider/prisms" });
 
         Assert.Equal(
             ["obstacle", "aircraft/collider/prisms"],
@@ -626,14 +624,14 @@ public class PlanningSceneMonitorTests
                     .Where(box => box.Id.StartsWith("tug"))
                     .Select(box => box with
                     {
-                        Box = new(
-                            box.Box.Pose with
+                        Box = box.Box with
+                        {
+                            Pose = box.Box.Pose with
                             {
                                 X = box.Box.Pose.X + offset.X,
                                 Y = box.Box.Pose.Y + offset.Y
-                            },
-                            box.Box.HalfLength,
-                            box.Box.HalfWidth)
+                            }
+                        }
                     })
             ]);
 
@@ -646,14 +644,14 @@ public class PlanningSceneMonitorTests
                     .Select(box => box with
                     {
                         Id = $"other_{box.Id}",
-                        Box = new(
-                            box.Box.Pose with
+                        Box = box.Box with
+                        {
+                            Pose = box.Box.Pose with
                             {
                                 X = box.Box.Pose.X + offset.X,
                                 Y = box.Box.Pose.Y + offset.Y
-                            },
-                            box.Box.HalfLength,
-                            box.Box.HalfWidth)
+                            }
+                        }
                     }),
                 .. Scene.Boxes
             ]);

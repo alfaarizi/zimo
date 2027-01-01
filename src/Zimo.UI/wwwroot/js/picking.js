@@ -7,15 +7,21 @@ const PICK_TOLERANCE_SQUARED = 25;
 const BOX_OUTLINE = new THREE.EdgesGeometry(new THREE.PlaneGeometry())
     .attributes.position;
 
-/**
- * The event's pointer in normalized device coordinates across the canvas, -1
- * to 1 with y up, as three.js's Raycaster.setFromCamera takes it, into target.
- */
-export function getNormalizedPointer(event, canvas, target) {
+const aimedPointer = new THREE.Vector2();
+
+// The event's pointer in normalized device coordinates across the canvas, -1
+// to 1 with y up, as three.js's Raycaster.setFromCamera takes it, into target.
+function getNormalizedPointer(event, canvas, target) {
     const { left, top, width, height } = canvas.getBoundingClientRect();
     return target.set(
         (event.clientX - left) / width * 2 - 1,
         1 - (event.clientY - top) / height * 2);
+}
+
+/** Aims a raycaster from the camera through the event's pointer. */
+export function aimRaycaster(raycaster, event, canvas, camera) {
+    raycaster.setFromCamera(
+        getNormalizedPointer(event, canvas, aimedPointer), camera);
 }
 
 export function createPicker(camera, canvas) {
