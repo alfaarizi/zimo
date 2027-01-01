@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Zimo.Core.Numerics;
 
 namespace Zimo.Planning.Vehicles;
@@ -20,4 +21,18 @@ namespace Zimo.Planning.Vehicles;
 public readonly record struct ArticulatedVehicleState(
     Pose2d TugPose,
     double TowingAngle,
-    double TowbarAngle = 0);
+    double TowbarAngle = 0)
+{
+    /// <summary>Transforms the state from local to world coordinates.</summary>
+    /// <param name="frame">The local frame's pose in world coordinates.</param>
+    /// <remarks>
+    /// Articulation angles remain unchanged, as they are relative.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal ArticulatedVehicleState Transform(Pose2d frame)
+        => this with { TugPose = frame.TransformPose(TugPose) };
+
+    /// <summary>Mirrors the state across the X-axis.</summary>
+    internal ArticulatedVehicleState Mirror()
+        => new(TugPose.Mirror(), -TowingAngle, -TowbarAngle);
+}

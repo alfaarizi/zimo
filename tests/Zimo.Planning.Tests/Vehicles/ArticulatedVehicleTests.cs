@@ -398,6 +398,101 @@ public class ArticulatedVehicleTests
         Assert.Equal(0, aircraftPose.Theta, 1e-12);
     }
 
+    [Theory]
+    [InlineData("lektro_ap8800sda_ez")]
+    [InlineData("mototok_twin_7500_ng")]
+    [InlineData("eagle_ett_12")]
+    public void GetSteadyState_DrivenAtItsYawRate_KeepsItsAngles(string tugName)
+    {
+        var vehicle = Playground.CreateArticulatedVehicle(tugName);
+        var state = vehicle.GetSteadyState(30 * Degree);
+        var yawRate = vehicle.ComputeYawRate(vehicle.GetHitchAngle(state), 1, 0);
+
+        var driven = vehicle.Propagate(state, 5, 1, yawRate, yawRate, yawRate);
+
+        Assert.Equal(30 * Degree, driven.TowingAngle, 1e-12);
+        Assert.Equal(state.TowbarAngle, driven.TowbarAngle, 1e-12);
+    }
+
+    [Theory]
+    [InlineData("lektro_ap8800sda_ez")]
+    [InlineData("mototok_twin_7500_ng")]
+    [InlineData("eagle_ett_12")]
+    public void ComputeYawRate_HitchAngleRate_ChangesTheHitchAngleAtIt(
+        string tugName)
+    {
+        const double Duration = 1e-4;
+        var vehicle = Playground.CreateArticulatedVehicle(tugName);
+        var state = vehicle.GetSteadyState(30 * Degree);
+        var hitchAngle = vehicle.GetHitchAngle(state);
+
+        var yawRate = vehicle.ComputeYawRate(hitchAngle, 1, 0.2);
+        var driven = vehicle.Propagate(
+            state, Duration, 1, yawRate, yawRate, yawRate);
+
+        Assert.Equal(
+            0.2,
+            (vehicle.GetHitchAngle(driven) - hitchAngle) / Duration,
+            1e-4);
+        Assert.Equal(
+            0.2,
+            vehicle.ComputeHitchAngleRate(hitchAngle, 1, yawRate),
+            1e-12);
+    }
+
+    [Fact]
+    public void ScaleLimits_Factor_KeepsThatShareOfEachLimit()
+    {
+        var vehicle = Playground.CreateArticulatedVehicle("eagle_ett_12");
+        var (tugInfo, aircraftInfo) = (vehicle.TugInfo, vehicle.AircraftInfo);
+
+        var scaled = vehicle.ScaleLimits(0.8);
+
+        Assert.Equal(0.8 * tugInfo.MaxSteerAngle, scaled.TugInfo.MaxSteerAngle);
+        Assert.Equal(0.8 * tugInfo.MaxTowbarAngle, scaled.TugInfo.MaxTowbarAngle);
+        Assert.Equal(
+            0.8 * aircraftInfo.MaxTowingAngle,
+            scaled.AircraftInfo.MaxTowingAngle);
+        Assert.Equal(tugInfo.Wheelbase, scaled.TugInfo.Wheelbase);
+        Assert.Equal(
+            vehicle.GetAircraftPose(default),
+            scaled.GetAircraftPose(default));
+    }
+
+    [Fact]
+    public void Transform_StateInAFrame_CarriesTheAircraftWithIt()
+    {
+        var vehicle = Playground.CreateArticulatedVehicle("eagle_ett_12");
+        var state = new ArticulatedVehicleState(new(1, 2, 0.3), 0.4, -0.5);
+        var frame = new Pose2d(3, -4, 2.5);
+
+        var transformed = state.Transform(frame);
+
+        AssertEqual(
+            frame.TransformPose(vehicle.GetAircraftPose(state)),
+            vehicle.GetAircraftPose(transformed));
+    }
+
+    [Fact]
+    public void Mirror_BentState_MirrorsTheAircraft()
+    {
+        var vehicle = Playground.CreateArticulatedVehicle("eagle_ett_12");
+        var state = new ArticulatedVehicleState(new(1, 2, 0.3), 0.4, -0.5);
+
+        var mirrored = state.Mirror();
+
+        AssertEqual(
+            vehicle.GetAircraftPose(state).Mirror(),
+            vehicle.GetAircraftPose(mirrored));
+    }
+
+    private static void AssertEqual(Pose2d expected, Pose2d actual)
+    {
+        Assert.Equal(expected.X, actual.X, 1e-12);
+        Assert.Equal(expected.Y, actual.Y, 1e-12);
+        Assert.Equal(expected.Theta, actual.Theta, 1e-12);
+    }
+
     // A curvature varying as a sine of the distance travelled.
     private static Func<double, double> Wave(double amplitude, double period)
         => distance => amplitude * Math.Sin(2 * Math.PI * distance / period);

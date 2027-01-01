@@ -123,6 +123,10 @@ public readonly record struct Pose2d
             && Math.Abs(Y - other.Y) <= linearTolerance
             && Math.Abs(NormalizeAngle(Theta - other.Theta)) <= angularTolerance;
 
+    /// <summary>Mirrors the pose across the X-axis.</summary>
+    public Pose2d Mirror()
+        => new(X, -Y, -Theta, -SinTheta, CosTheta);
+
     /// <summary>
     /// Moves the pose along a circular arc of the specified length and turn angle.
     /// </summary>

@@ -40,6 +40,20 @@ public sealed class Pose2dTests
                 linearTolerance: 0.2,
                 angularTolerance: 0.02));
 
+    [Fact]
+    public void Mirror_AnyPose_MirrorsItsPointsAcrossX()
+    {
+        var point = new Point2d(2, 5);
+
+        var mirrored = Pose.Mirror();
+
+        var expected = Pose.TransformPoint(point);
+        var actual = mirrored.TransformPoint(new(point.X, -point.Y));
+        Assert.Equal(-Pose.Theta, mirrored.Theta);
+        Assert.Equal(expected.X, actual.X, 1e-12);
+        Assert.Equal(-expected.Y, actual.Y, 1e-12);
+    }
+
     [Theory]
     [InlineData(2, 0, 2, 0, 0)]
     [InlineData(Math.PI, Math.PI / 2, 2, 2, Math.PI / 2)]

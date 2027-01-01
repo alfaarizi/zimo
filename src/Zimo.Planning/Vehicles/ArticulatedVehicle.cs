@@ -33,6 +33,28 @@ public readonly record struct ArticulatedVehicle(
         => TugInfo.MaxTowbarAngle ?? AircraftInfo.MaxTowingAngle;
 
     /// <summary>
+    /// Returns a copy with scaled steering and articulation limits.
+    /// </summary>
+    /// <param name="factor">The fraction of each limit to retain, in (0, 1].</param>
+    /// <remarks>
+    /// Reserves the remaining margin for a driver or controller. Based on MoveIt's
+    /// velocity and acceleration scaling factors.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A scaled limit is outside its valid range.
+    /// </exception>
+    internal ArticulatedVehicle ScaleLimits(double factor)
+        => new(
+            new(
+                TugInfo.MotionModel,
+                TugInfo.HitchOffset,
+                TugInfo.Wheelbase,
+                factor * TugInfo.MaxSteerAngle,
+                TugInfo.TowbarLength,
+                factor * TugInfo.MaxTowbarAngle),
+            new(AircraftInfo.Wheelbase, factor * AircraftInfo.MaxTowingAngle));
+
+    /// <summary>
     /// Aligns the tug hitch or towbar end with the towed gear while preserving
     /// the tug heading.
     /// </summary>
@@ -293,6 +315,29 @@ public readonly record struct ArticulatedVehicle(
     }
 
     /// <summary>
+    /// Returns the steady state of a constant-curvature turn, with the tug at the
+    /// origin.
+    /// </summary>
+    /// <param name="towingAngle">
+    /// The towing angle to maintain, in radians.
+    /// </param>
+    internal ArticulatedVehicleState GetSteadyState(double towingAngle)
+    {
+        if (TugInfo.TowbarLength is not { } towbarLength)
+            return new(default, towingAngle);
+
+        // Gives the tug, towbar and aircraft a common instantaneous center of
+        // rotation.
+        var lateralOffset = towbarLength * Math.Sin(towingAngle);
+        return new(
+            default,
+            towingAngle,
+            Math.Atan2(lateralOffset, AircraftInfo.Wheelbase) + Math.Asin(
+                TugInfo.HitchOffset * Math.Sin(towingAngle)
+                    / double.Hypot(lateralOffset, AircraftInfo.Wheelbase)));
+    }
+
+    /// <summary>
     /// Returns the articulation angle at the tug's hitch, in radians.
     /// </summary>
     /// <param name="state">The articulated vehicle state.</param>
@@ -356,5 +401,22 @@ public readonly record struct ArticulatedVehicle(
         var (sin, cos) = Math.SinCos(hitchAngle);
         return (yawRate * (towedLength + TugInfo.HitchOffset * cos) - speed * sin)
             / towedLength;
+    }
+
+    /// <summary>
+    /// Computes the tug yaw rate required to achieve the specified hitch angle rate.
+    /// </summary>
+    /// <remarks>
+    /// At unit speed, the yaw rate equals the curvature of the tug's path.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal double ComputeYawRate(
+        double hitchAngle,
+        double speed,
+        double hitchAngleRate)
+    {
+        var towedLength = TugInfo.TowbarLength ?? AircraftInfo.Wheelbase;
+        return (towedLength * hitchAngleRate + speed * Math.Sin(hitchAngle))
+            / (towedLength + TugInfo.HitchOffset * Math.Cos(hitchAngle));
     }
 }
