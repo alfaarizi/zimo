@@ -16,6 +16,12 @@ internal sealed class HeightField
     private readonly int[] _firstSpanIndices;
     private readonly HeightFieldSpan[] _spans;
 
+    public VoxelGrid Grid { get; }
+
+    /// <summary>Gets the number of spans in all columns.</summary>
+    public int SpanCount
+        => _spans.Length;
+
     private HeightField(
         VoxelGrid grid,
         int[] firstSpanIndices,
@@ -24,59 +30,6 @@ internal sealed class HeightField
         Grid = grid;
         _firstSpanIndices = firstSpanIndices;
         _spans = spans;
-    }
-
-    public VoxelGrid Grid { get; }
-
-    /// <summary>Gets the number of spans in all columns.</summary>
-    public int SpanCount
-        => _spans.Length;
-
-    /// <summary>Gets the spans of a column in ascending height order.</summary>
-    public ReadOnlySpan<HeightFieldSpan> GetSpans(int columnIndex)
-        => _spans.AsSpan(
-            _firstSpanIndices[columnIndex].._firstSpanIndices[columnIndex + 1]);
-
-    /// <summary>
-    /// Counts the consecutive columns along the X-axis that contain the span,
-    /// or returns 0 unless the column is the first of them.
-    /// </summary>
-    /// <remarks>The grid's empty border ends each row.</remarks>
-    public int CountColumnsAlongX(int columnIndex, HeightFieldSpan span)
-    {
-        var columnCount = 0;
-        if (!GetSpans(columnIndex - 1).Contains(span))
-            while (GetSpans(columnIndex + columnCount).Contains(span))
-                columnCount++;
-        return columnCount;
-    }
-
-    /// <summary>
-    /// Tests whether each column with a center inside the index-space footprint
-    /// has a span covering <paramref name="cellZRange"/>.
-    /// </summary>
-    public bool ContainsPrism(
-        ReadOnlySpan<Point2d> footprint,
-        HeightFieldSpan cellZRange)
-    {
-        var grid = Grid;
-        var (cellYStart, cellYEnd) = grid.GetCellYRangeInside(footprint);
-        for (var cellY = cellYStart; cellY < cellYEnd; cellY++)
-        {
-            var (cellXStart, cellXEnd) = grid.GetCellXRangeInside(footprint, cellY);
-            for (var cellX = cellXStart; cellX < cellXEnd; cellX++)
-            {
-                var columnIndex = grid.GetColumnIndex(cellX, cellY);
-                var spanIndex = _firstSpanIndices[columnIndex];
-                var endSpanIndex = _firstSpanIndices[columnIndex + 1];
-                while (spanIndex < endSpanIndex
-                    && !_spans[spanIndex].Contains(cellZRange))
-                    spanIndex++;
-                if (spanIndex == endSpanIndex)
-                    return false;
-            }
-        }
-        return true;
     }
 
     /// <summary>
@@ -371,6 +324,53 @@ internal sealed class HeightField
             }
         return dilatedSpans.ToHeightField();
     }
+
+    /// <summary>
+    /// Counts the consecutive columns along the X-axis that contain the span,
+    /// or returns 0 unless the column is the first of them.
+    /// </summary>
+    /// <remarks>The grid's empty border ends each row.</remarks>
+    public int CountColumnsAlongX(int columnIndex, HeightFieldSpan span)
+    {
+        var columnCount = 0;
+        if (!GetSpans(columnIndex - 1).Contains(span))
+            while (GetSpans(columnIndex + columnCount).Contains(span))
+                columnCount++;
+        return columnCount;
+    }
+
+    /// <summary>
+    /// Tests whether each column with a center inside the index-space footprint
+    /// has a span covering <paramref name="cellZRange"/>.
+    /// </summary>
+    public bool ContainsPrism(
+        ReadOnlySpan<Point2d> footprint,
+        HeightFieldSpan cellZRange)
+    {
+        var grid = Grid;
+        var (cellYStart, cellYEnd) = grid.GetCellYRangeInside(footprint);
+        for (var cellY = cellYStart; cellY < cellYEnd; cellY++)
+        {
+            var (cellXStart, cellXEnd) = grid.GetCellXRangeInside(footprint, cellY);
+            for (var cellX = cellXStart; cellX < cellXEnd; cellX++)
+            {
+                var columnIndex = grid.GetColumnIndex(cellX, cellY);
+                var spanIndex = _firstSpanIndices[columnIndex];
+                var endSpanIndex = _firstSpanIndices[columnIndex + 1];
+                while (spanIndex < endSpanIndex
+                    && !_spans[spanIndex].Contains(cellZRange))
+                    spanIndex++;
+                if (spanIndex == endSpanIndex)
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>Gets the spans of a column in ascending height order.</summary>
+    public ReadOnlySpan<HeightFieldSpan> GetSpans(int columnIndex)
+        => _spans.AsSpan(
+            _firstSpanIndices[columnIndex].._firstSpanIndices[columnIndex + 1]);
 
     // Builds a height field from spans in any order. Stores each column's spans in a
     // height-ordered linked list, merging overlaps and adjacent spans. Based on

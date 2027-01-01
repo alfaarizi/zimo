@@ -33,26 +33,32 @@ public readonly record struct ArticulatedVehicle(
         => TugInfo.MaxTowbarAngle ?? AircraftInfo.MaxTowingAngle;
 
     /// <summary>
-    /// Returns a copy with scaled steering and articulation limits.
+    /// Returns the pose at the main gear center, facing the towed gear.
     /// </summary>
-    /// <param name="factor">The fraction of each limit to retain, in (0, 1].</param>
+    public Pose2d GetAircraftPose(in ArticulatedVehicleState state)
+    {
+        var towedGear = TugInfo.GetCouplingPoint(state.TugPose, state.TowbarAngle);
+        var aircraftPose = new Pose2d(
+            0,
+            0,
+            state.TugPose.Theta - state.TowbarAngle - state.TowingAngle);
+        return aircraftPose with
+        {
+            X = towedGear.X - AircraftInfo.Wheelbase * aircraftPose.CosTheta,
+            Y = towedGear.Y - AircraftInfo.Wheelbase * aircraftPose.SinTheta
+        };
+    }
+
+    /// <summary>
+    /// Returns the articulation angle at the tug's hitch, in radians.
+    /// </summary>
+    /// <param name="state">The articulated vehicle state.</param>
     /// <remarks>
-    /// Reserves the remaining margin for a driver or controller. Based on MoveIt's
-    /// velocity and acceleration scaling factors.
+    /// Returns the towbar angle when a towbar is present, or the towing angle
+    /// for direct coupling.
     /// </remarks>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// A scaled limit is outside its valid range.
-    /// </exception>
-    internal ArticulatedVehicle ScaleLimits(double factor)
-        => new(
-            new(
-                TugInfo.MotionModel,
-                TugInfo.HitchOffset,
-                TugInfo.Wheelbase,
-                factor * TugInfo.MaxSteerAngle,
-                TugInfo.TowbarLength,
-                factor * TugInfo.MaxTowbarAngle),
-            new(AircraftInfo.Wheelbase, factor * AircraftInfo.MaxTowingAngle));
+    public double GetHitchAngle(in ArticulatedVehicleState state)
+        => TugInfo.TowbarLength is null ? state.TowingAngle : state.TowbarAngle;
 
     /// <summary>
     /// Aligns the tug hitch or towbar end with the towed gear while preserving
@@ -92,18 +98,6 @@ public readonly record struct ArticulatedVehicle(
             aircraftPose,
             Pose2d.NormalizeAngle(tugPose.Theta - heading));
     }
-
-    /// <summary>
-    /// Tests whether the towing and applicable towbar angles are within their
-    /// limits.
-    /// </summary>
-    /// <remarks>
-    /// Normalizes angles to [-pi, pi] before comparison. <see cref="Propagate"/>
-    /// does not enforce these limits. Based on MoveIt's RobotState::satisfiesBounds.
-    /// </remarks>
-    public bool AreArticulationAnglesWithinLimits(in ArticulatedVehicleState state)
-        => AircraftInfo.IsTowingAngleWithinLimits(state.TowingAngle)
-            && TugInfo.IsTowbarAngleWithinLimits(state.TowbarAngle);
 
     /// <summary>
     /// Advances the vehicle as close to a requested arc as its articulation limits
@@ -151,6 +145,18 @@ public readonly record struct ArticulatedVehicle(
         }
         return state;
     }
+
+    /// <summary>
+    /// Tests whether the towing and applicable towbar angles are within their
+    /// limits.
+    /// </summary>
+    /// <remarks>
+    /// Normalizes angles to [-pi, pi] before comparison. <see cref="Propagate"/>
+    /// does not enforce these limits. Based on MoveIt's RobotState::satisfiesBounds.
+    /// </remarks>
+    public bool AreArticulationAnglesWithinLimits(in ArticulatedVehicleState state)
+        => AircraftInfo.IsTowingAngleWithinLimits(state.TowingAngle)
+            && TugInfo.IsTowbarAngleWithinLimits(state.TowbarAngle);
 
     /// <summary>
     /// Clamps the commanded yaw rate using tug curvature and predicted
@@ -298,21 +304,26 @@ public readonly record struct ArticulatedVehicle(
     }
 
     /// <summary>
-    /// Returns the pose at the main gear center, facing the towed gear.
+    /// Returns a copy with scaled steering and articulation limits.
     /// </summary>
-    public Pose2d GetAircraftPose(in ArticulatedVehicleState state)
-    {
-        var towedGear = TugInfo.GetCouplingPoint(state.TugPose, state.TowbarAngle);
-        var aircraftPose = new Pose2d(
-            0,
-            0,
-            state.TugPose.Theta - state.TowbarAngle - state.TowingAngle);
-        return aircraftPose with
-        {
-            X = towedGear.X - AircraftInfo.Wheelbase * aircraftPose.CosTheta,
-            Y = towedGear.Y - AircraftInfo.Wheelbase * aircraftPose.SinTheta
-        };
-    }
+    /// <param name="factor">The fraction of each limit to retain, in (0, 1].</param>
+    /// <remarks>
+    /// Reserves the remaining margin for a driver or controller. Based on MoveIt's
+    /// velocity and acceleration scaling factors.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A scaled limit is outside its valid range.
+    /// </exception>
+    internal ArticulatedVehicle ScaleLimits(double factor)
+        => new(
+            new(
+                TugInfo.MotionModel,
+                TugInfo.HitchOffset,
+                TugInfo.Wheelbase,
+                factor * TugInfo.MaxSteerAngle,
+                TugInfo.TowbarLength,
+                factor * TugInfo.MaxTowbarAngle),
+            new(AircraftInfo.Wheelbase, factor * AircraftInfo.MaxTowingAngle));
 
     /// <summary>
     /// Returns the steady state of a constant-curvature turn, with the tug at the
@@ -338,15 +349,37 @@ public readonly record struct ArticulatedVehicle(
     }
 
     /// <summary>
-    /// Returns the articulation angle at the tug's hitch, in radians.
+    /// Computes the hitch angle rate, in radians per second, from the tug's speed
+    /// and yaw rate.
     /// </summary>
-    /// <param name="state">The articulated vehicle state.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal double ComputeHitchAngleRate(
+        double hitchAngle,
+        double speed,
+        double yawRate)
+        => yawRate - ComputeTowedVelocity(
+            speed,
+            yawRate,
+            TugInfo.HitchOffset,
+            TugInfo.TowbarLength ?? AircraftInfo.Wheelbase,
+            hitchAngle).YawRate;
+
+    /// <summary>
+    /// Computes the tug yaw rate required to achieve the specified hitch angle rate.
+    /// </summary>
     /// <remarks>
-    /// Returns the towbar angle when a towbar is present, or the towing angle
-    /// for direct coupling.
+    /// At unit speed, the yaw rate equals the curvature of the tug's path.
     /// </remarks>
-    public double GetHitchAngle(in ArticulatedVehicleState state)
-        => TugInfo.TowbarLength is null ? state.TowingAngle : state.TowbarAngle;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal double ComputeYawRate(
+        double hitchAngle,
+        double speed,
+        double hitchAngleRate)
+    {
+        var towedLength = TugInfo.TowbarLength ?? AircraftInfo.Wheelbase;
+        return (towedLength * hitchAngleRate + speed * Math.Sin(hitchAngle))
+            / (towedLength + TugInfo.HitchOffset * Math.Cos(hitchAngle));
+    }
 
     // Computes articulation angle rates without lateral slip at the towed axles.
     // Based on Altafini's n-trailer model with Michałek's off-axle hitches.
@@ -371,22 +404,6 @@ public readonly record struct ArticulatedVehicle(
         return (towbarYawRate - aircraftYawRate, yawRate - towbarYawRate);
     }
 
-    /// <summary>
-    /// Computes the hitch angle rate, in radians per second, from the tug's speed
-    /// and yaw rate.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal double ComputeHitchAngleRate(
-        double hitchAngle,
-        double speed,
-        double yawRate)
-        => yawRate - ComputeTowedVelocity(
-            speed,
-            yawRate,
-            TugInfo.HitchOffset,
-            TugInfo.TowbarLength ?? AircraftInfo.Wheelbase,
-            hitchAngle).YawRate;
-
     // Computes the towed axle speed and yaw rate from the leading unit's motion.
     // The hitch offset is positive behind the leading axle.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -401,22 +418,5 @@ public readonly record struct ArticulatedVehicle(
         return (
             speed * cos + hitchOffset * yawRate * sin,
             (speed * sin - hitchOffset * yawRate * cos) / towedLength);
-    }
-
-    /// <summary>
-    /// Computes the tug yaw rate required to achieve the specified hitch angle rate.
-    /// </summary>
-    /// <remarks>
-    /// At unit speed, the yaw rate equals the curvature of the tug's path.
-    /// </remarks>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal double ComputeYawRate(
-        double hitchAngle,
-        double speed,
-        double hitchAngleRate)
-    {
-        var towedLength = TugInfo.TowbarLength ?? AircraftInfo.Wheelbase;
-        return (towedLength * hitchAngleRate + speed * Math.Sin(hitchAngle))
-            / (towedLength + TugInfo.HitchOffset * Math.Cos(hitchAngle));
     }
 }

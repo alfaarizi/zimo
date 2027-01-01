@@ -110,24 +110,6 @@ public readonly record struct TugInfo
     }
 
     /// <summary>
-    /// Tests whether the normalized towbar angle is within the tug's limit.
-    /// </summary>
-    /// <remarks>
-    /// Always returns <see langword="true"/> for towbarless towing. The
-    /// normalized range is [-pi, pi] radians.
-    /// </remarks>
-    public bool IsTowbarAngleWithinLimits(double towbarAngle)
-        => MaxTowbarAngle is not { } maxTowbarAngle
-            || Math.Abs(Pose2d.NormalizeAngle(towbarAngle)) <= maxTowbarAngle;
-
-    /// <summary>
-    /// Returns the hitch position for the specified tug pose.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Point2d GetHitch(Pose2d tugPose)
-        => tugPose.TransformPoint(new(-HitchOffset, 0));
-
-    /// <summary>
     /// Returns the coupling point at the free end of the towbar or at the hitch
     /// for direct coupling.
     /// </summary>
@@ -147,4 +129,22 @@ public readonly record struct TugInfo
         var (x, y) = GetHitch(tugPose);
         return new(x, y, tugPose.Theta - towbarAngle);
     }
+
+    /// <summary>
+    /// Returns the hitch position for the specified tug pose.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Point2d GetHitch(Pose2d tugPose)
+        => tugPose.TransformPoint(new(-HitchOffset, 0));
+
+    /// <summary>
+    /// Tests whether the normalized towbar angle is within the tug's limit.
+    /// </summary>
+    /// <remarks>
+    /// Always returns <see langword="true"/> for towbarless towing. The
+    /// normalized range is [-pi, pi] radians.
+    /// </remarks>
+    public bool IsTowbarAngleWithinLimits(double towbarAngle)
+        => MaxTowbarAngle is not { } maxTowbarAngle
+            || Math.Abs(Pose2d.NormalizeAngle(towbarAngle)) <= maxTowbarAngle;
 }

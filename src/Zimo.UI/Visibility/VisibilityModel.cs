@@ -21,21 +21,6 @@ public sealed class VisibilityModel
     /// </summary>
     public long Version { get; private set; }
 
-    public bool IsVisible(string path)
-    {
-        if (_overrides.Count == 0)
-            return true;
-
-        string? currentPath = path;
-        while (currentPath is not null)
-        {
-            if (_overrides.TryGetValue(currentPath, out var isVisible))
-                return isVisible;
-            currentPath = ScenePath.GetParent(currentPath);
-        }
-        return true;
-    }
-
     public void SetVisible(string path, bool isVisible)
     {
         var descendants = _overrides.Keys
@@ -51,5 +36,20 @@ public sealed class VisibilityModel
 
         if (isChanged || descendants.Count > 0)
             Version++;
+    }
+
+    public bool IsVisible(string path)
+    {
+        if (_overrides.Count == 0)
+            return true;
+
+        string? currentPath = path;
+        while (currentPath is not null)
+        {
+            if (_overrides.TryGetValue(currentPath, out var isVisible))
+                return isVisible;
+            currentPath = ScenePath.GetParent(currentPath);
+        }
+        return true;
     }
 }

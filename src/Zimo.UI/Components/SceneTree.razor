@@ -19,6 +19,8 @@
 </div>
 
 @code {
+    private const string StorageKey = "zimo.sceneTree.expandedPaths";
+
     [Parameter, EditorRequired]
     public Scene Scene { get; set; } = null!;
 
@@ -27,8 +29,6 @@
 
     [Parameter]
     public EventCallback VisibilityChanged { get; set; }
-
-    private const string StorageKey = "zimo.sceneTree.expandedPaths";
 
     private SceneHierarchy _hierarchy = null!;
 

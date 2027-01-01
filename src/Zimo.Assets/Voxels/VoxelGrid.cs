@@ -35,9 +35,6 @@ internal readonly record struct VoxelGrid(
     //                                           +----+
     //      ## column (2, 1)                     column (2, 1)
 
-    // Tolerance for column centers on footprint edges, in cell units.
-    private const double EdgeTolerance = 1e-9;
-
     public int ColumnCount
         => CellCountX * CellCountY;
 
@@ -125,9 +122,7 @@ internal readonly record struct VoxelGrid(
             minY = Math.Min(minY, vertex.Y);
             maxY = Math.Max(maxY, vertex.Y);
         }
-        return (
-            Math.Max((int)Math.Ceiling(minY - 0.5 - EdgeTolerance), 0),
-            Math.Min((int)Math.Floor(maxY - 0.5 + EdgeTolerance) + 1, CellCountY));
+        return GetCellRangeInside(minY, maxY, CellCountY);
     }
 
     // Returns the column range whose centers lie inside the index-space footprint,
@@ -153,9 +148,21 @@ internal readonly record struct VoxelGrid(
             else if (edge.Y < 0)
                 minX = Math.Max(minX, crossingX);
         }
+        return GetCellRangeInside(minX, maxX, CellCountX);
+    }
+
+    // Returns the cells along one axis whose centers lie between two coordinates
+    // in index space.
+    private static (int Start, int End) GetCellRangeInside(
+        double min,
+        double max,
+        int cellCount)
+    {
+        // Tolerance for column centers on footprint edges, in cell units.
+        const double EdgeTolerance = 1e-9;
         return (
-            Math.Max((int)Math.Ceiling(minX - 0.5 - EdgeTolerance), 0),
-            Math.Min((int)Math.Floor(maxX - 0.5 + EdgeTolerance) + 1, CellCountX));
+            Math.Max((int)Math.Ceiling(min - 0.5 - EdgeTolerance), 0),
+            Math.Min((int)Math.Floor(max - 0.5 + EdgeTolerance) + 1, cellCount));
     }
 
     // Corrects rounding against the grid lines used for polygon clipping.

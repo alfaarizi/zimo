@@ -463,6 +463,54 @@ internal sealed class PlanningSceneMonitor
         }
     }
 
+    private bool IsTowbar(string url)
+        => _tugDescriptionsByUrl.Values.Any(
+            description => description.Towbar?.VisualMeshFilename == url);
+
+    // A tug's boxes as its base link moves to a pose. Its own is built from its
+    // angle, as storage reads it back, and its towbar, if any, from the towbar
+    // angle, so it stays on the gear that it holds.
+    private static List<BoxPrimitive> MoveTug(
+        Scene scene,
+        Tug tug,
+        Pose2d movedPose,
+        double towbarAngle)
+    {
+        var movedBoxes = MoveSubtree(scene, tug.Id, tug.Pose, movedPose);
+        var box = scene[tug.Id];
+        var modelPose = movedPose.TransformPose(tug.Description.VisualMeshOrigin);
+        var (x, y) = modelPose.TransformPoint(box.Style.ModelBoundsCenter);
+        // Set after, and so over, those moved rigidly.
+        movedBoxes.Add(box with
+        {
+            Box = box.Box with { Pose = new(x, y, modelPose.Theta) }
+        });
+        if (CreateTowbar(tug, movedPose, towbarAngle) is { } towbar)
+            movedBoxes.AddRange(PlaceWithParts(towbar, movedBoxes));
+        return movedBoxes;
+    }
+
+    // The object at id, with its parts, moved rigidly as a pose moves from
+    // before to after.
+    private static List<BoxPrimitive> MoveSubtree(
+        Scene scene,
+        string id,
+        Pose2d before,
+        Pose2d after)
+    {
+        List<BoxPrimitive> movedBoxes = [];
+        foreach (var box in scene.Boxes)
+            if (box.Id == id || ScenePath.IsDescendant(box.Id, id))
+                movedBoxes.Add(box with
+                {
+                    Box = box.Box with
+                    {
+                        Pose = box.Box.Pose.MoveWith(before, after)
+                    }
+                });
+        return movedBoxes;
+    }
+
     // A tug's towbar part, if any, from its hitch at the towbar angle.
     private static BoxPrimitive? CreateTowbar(
         Tug tug,
@@ -503,54 +551,6 @@ internal sealed class PlanningSceneMonitor
                 placedBoxes.Add(box with { Box = placedBox.Box });
         return placedBoxes;
     }
-
-    // The object at id, with its parts, moved rigidly as a pose moves from
-    // before to after.
-    private static List<BoxPrimitive> MoveSubtree(
-        Scene scene,
-        string id,
-        Pose2d before,
-        Pose2d after)
-    {
-        List<BoxPrimitive> movedBoxes = [];
-        foreach (var box in scene.Boxes)
-            if (box.Id == id || ScenePath.IsDescendant(box.Id, id))
-                movedBoxes.Add(box with
-                {
-                    Box = box.Box with
-                    {
-                        Pose = box.Box.Pose.MoveWith(before, after)
-                    }
-                });
-        return movedBoxes;
-    }
-
-    // A tug's boxes as its base link moves to a pose. Its own is built from its
-    // angle, as storage reads it back, and its towbar, if any, from the towbar
-    // angle, so it stays on the gear that it holds.
-    private static List<BoxPrimitive> MoveTug(
-        Scene scene,
-        Tug tug,
-        Pose2d movedPose,
-        double towbarAngle)
-    {
-        var movedBoxes = MoveSubtree(scene, tug.Id, tug.Pose, movedPose);
-        var box = scene[tug.Id];
-        var modelPose = movedPose.TransformPose(tug.Description.VisualMeshOrigin);
-        var (x, y) = modelPose.TransformPoint(box.Style.ModelBoundsCenter);
-        // Set after, and so over, those moved rigidly.
-        movedBoxes.Add(box with
-        {
-            Box = box.Box with { Pose = new(x, y, modelPose.Theta) }
-        });
-        if (CreateTowbar(tug, movedPose, towbarAngle) is { } towbar)
-            movedBoxes.AddRange(PlaceWithParts(towbar, movedBoxes));
-        return movedBoxes;
-    }
-
-    private bool IsTowbar(string url)
-        => _tugDescriptionsByUrl.Values.Any(
-            description => description.Towbar?.VisualMeshFilename == url);
 
     // The vehicle at an id or that it is part of, as a tug, with the aircraft
     // connected to it, if any, or else as an aircraft alone.

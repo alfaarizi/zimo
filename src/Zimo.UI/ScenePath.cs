@@ -8,6 +8,15 @@ internal static class ScenePath
 {
     public const string Root = "";
 
+    /// <summary>The path, its parent, and so on to the root path.</summary>
+    public static IEnumerable<string> GetAncestorsAndSelf(string path)
+    {
+        for (string? current = path;
+             current is not null;
+             current = GetParent(current))
+            yield return current;
+    }
+
     public static string? GetParent(string path)
     {
         if (path == Root)
@@ -19,15 +28,6 @@ internal static class ScenePath
 
     public static string GetName(string path)
         => path[(IndexOfSeparator(path) + 1)..];
-
-    /// <summary>The path, its parent, and so on to the root path.</summary>
-    public static IEnumerable<string> GetAncestorsAndSelf(string path)
-    {
-        for (string? current = path;
-             current is not null;
-             current = GetParent(current))
-            yield return current;
-    }
 
     public static bool IsDescendant(string path, string ancestor)
         => path.Length > ancestor.Length

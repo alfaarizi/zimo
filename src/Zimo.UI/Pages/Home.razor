@@ -72,6 +72,9 @@
     private (long Scene, long Selection, long Visibility) _savedVersions;
     private bool _isDisposed;
 
+    private (long Scene, long Selection, long Visibility) Versions
+        => (_scene.Version, _selection.Version, _visibility.Version);
+
     public Home()
     {
         _scene = new Scene();
@@ -79,9 +82,6 @@
         _history = new SceneHistory(_scene);
         _saveTimer = new Timer(_ => InvokeAsync(Save));
     }
-
-    private (long Scene, long Selection, long Visibility) Versions
-        => (_scene.Version, _selection.Version, _visibility.Version);
 
     protected override void OnInitialized()
     {
@@ -136,11 +136,6 @@
             "retain", _scene.Boxes.Select(box => box.Style.Model).OfType<Uri>());
     }
 
-    // Empty, as Blazor renders after every event callback.
-    private static void Render()
-    {
-    }
-
     /// <summary>
     /// Saves the workspace, if changed, for a reload to restore.
     /// </summary>
@@ -158,6 +153,11 @@
                 _selection.ActiveId,
                 _visibility.Overrides),
             AppJsonContext.Default.WorkspaceState);
+    }
+
+    // Empty, as Blazor renders after every event callback.
+    private static void Render()
+    {
     }
 
     public void Dispose()

@@ -32,6 +32,15 @@ public readonly record struct Point2d(double X, double Y) : IComparable<Point2d>
         => a.X * b.X + a.Y * b.Y;
 
     /// <summary>
+    /// Computes the signed 2D cross product of the vectors from
+    /// <paramref name="origin"/> to <paramref name="a"/> and
+    /// <paramref name="b"/>. Positive when <paramref name="b"/> lies to the
+    /// left of the line from <paramref name="origin"/> to <paramref name="a"/>.
+    /// </summary>
+    public static double Cross(Point2d origin, Point2d a, Point2d b)
+        => Cross(a - origin, b - origin);
+
+    /// <summary>
     /// Computes the signed 2D cross product. Positive when <paramref name="b"/>
     /// points to the left of <paramref name="a"/>.
     /// </summary>
@@ -42,15 +51,6 @@ public readonly record struct Point2d(double X, double Y) : IComparable<Point2d>
 
     public static double Distance(Point2d a, Point2d b)
         => (b - a).Length();
-
-    /// <summary>
-    /// Computes the signed 2D cross product of the vectors from
-    /// <paramref name="origin"/> to <paramref name="a"/> and
-    /// <paramref name="b"/>. Positive when <paramref name="b"/> lies to the
-    /// left of the line from <paramref name="origin"/> to <paramref name="a"/>.
-    /// </summary>
-    public static double Cross(Point2d origin, Point2d a, Point2d b)
-        => Cross(a - origin, b - origin);
 
     /// <summary>Computes the centroid of the points.</summary>
     /// <exception cref="ArgumentOutOfRangeException">

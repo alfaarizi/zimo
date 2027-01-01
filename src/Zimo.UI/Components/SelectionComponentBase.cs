@@ -19,15 +19,15 @@ public abstract class SelectionComponentBase : ComponentBase
     public EventCallback SelectionChanged { get; set; }
 
     [JSInvokable]
+    public Task SelectAll()
+        => Commit(Selection.SelectAll());
+
+    [JSInvokable]
     public Task Select(
         string[] ids,
         SelectionOperation operation,
         string? activeId)
         => Commit(Selection.Select(ids, operation, activeId));
-
-    [JSInvokable]
-    public Task SelectAll()
-        => Commit(Selection.SelectAll());
 
     private Task Commit(bool isChanged)
     {

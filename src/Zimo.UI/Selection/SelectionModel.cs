@@ -44,6 +44,9 @@ public sealed class SelectionModel(Scene scene)
         }
     }
 
+    public bool SelectAll()
+        => Select(scene.Boxes.Select(box => box.Id), SelectionOperation.Add);
+
     /// <summary>
     /// Applies <paramref name="operation"/> to the <paramref name="ids"/> in the
     /// scene.
@@ -91,9 +94,6 @@ public sealed class SelectionModel(Scene scene)
 
         return isChanged;
     }
-
-    public bool SelectAll()
-        => Select(scene.Boxes.Select(box => box.Id), SelectionOperation.Add);
 
     private void Reconcile()
     {

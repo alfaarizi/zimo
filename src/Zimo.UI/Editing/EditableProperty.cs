@@ -15,6 +15,16 @@ internal sealed class EditableProperty
     private readonly PropertyInfo? _property;
     private readonly ConstructorInfo? _constructor;
 
+    public static EditableProperty Primitive { get; } = new(typeof(BoxPrimitive));
+
+    public string Name
+        => _property!.Name;
+
+    public Type Type { get; }
+
+    /// <summary>The properties of a record, else none.</summary>
+    public IReadOnlyList<EditableProperty> Properties { get; } = [];
+
     private EditableProperty(
         Type type,
         EditableProperty? parent = null,
@@ -50,19 +60,6 @@ internal sealed class EditableProperty
         }
     }
 
-    public static EditableProperty Primitive { get; } = new(typeof(BoxPrimitive));
-
-    public string Name
-        => _property!.Name;
-
-    public Type Type { get; }
-
-    /// <summary>The properties of a record, else none.</summary>
-    public IReadOnlyList<EditableProperty> Properties { get; } = [];
-
-    public object Get(object owner)
-        => _property!.GetValue(owner)!;
-
     /// <summary>
     /// <paramref name="primitive"/> with this property set to
     /// <paramref name="value"/>.
@@ -97,6 +94,9 @@ internal sealed class EditableProperty
                 property.Get(before),
                 property.Get(after)))
         };
+
+    public object Get(object owner)
+        => _property!.GetValue(owner)!;
 
     // This property's value in the primitive at the root of the tree.
     private object GetFromPrimitive(object primitive)

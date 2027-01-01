@@ -37,17 +37,6 @@ public readonly record struct Obb2d
         HalfWidth = halfWidth;
     }
 
-    /// <summary>Gets the smallest axis-aligned box that encloses the box.</summary>
-    public Obb2d GetAabb()
-    {
-        var absSinTheta = Math.Abs(Pose.SinTheta);
-        var absCosTheta = Math.Abs(Pose.CosTheta);
-        return new(
-            new(Pose.X, Pose.Y, 0),
-            absCosTheta * HalfLength + absSinTheta * HalfWidth,
-            absSinTheta * HalfLength + absCosTheta * HalfWidth);
-    }
-
     /// <summary>
     /// Tests whether the box overlaps or touches <paramref name="other"/>.
     /// </summary>
@@ -75,5 +64,16 @@ public readonly record struct Obb2d
                 <= other.HalfWidth
                     + HalfLength * absSinDelta
                     + HalfWidth * absCosDelta;
+    }
+
+    /// <summary>Gets the smallest axis-aligned box that encloses the box.</summary>
+    public Obb2d GetAabb()
+    {
+        var absSinTheta = Math.Abs(Pose.SinTheta);
+        var absCosTheta = Math.Abs(Pose.CosTheta);
+        return new(
+            new(Pose.X, Pose.Y, 0),
+            absCosTheta * HalfLength + absSinTheta * HalfWidth,
+            absSinTheta * HalfLength + absCosTheta * HalfWidth);
     }
 }

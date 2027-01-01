@@ -53,79 +53,16 @@ public readonly record struct Pose2d
             ? angle
             : Math.IEEERemainder(angle, Math.Tau);
 
-    /// <summary>Transforms a point from local to world coordinates.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Point2d TransformPoint(Point2d point)
-        => new Point2d(X, Y) + TransformDirection(point);
-
     /// <summary>
-    /// Transforms a direction from local to world coordinates, rotating it
-    /// without translating it.
+    /// Moves the pose with a frame from <paramref name="before"/> to
+    /// <paramref name="after"/>, preserving its relative pose.
     /// </summary>
-    /// <remarks>Based on Unity's Transform.TransformDirection.</remarks>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Point2d TransformDirection(Point2d direction)
-        => new(
-            CosTheta * direction.X - SinTheta * direction.Y,
-            SinTheta * direction.X + CosTheta * direction.Y);
-
-    /// <summary>Transforms a pose from local to world coordinates.</summary>
-    /// <remarks>Based on Box2D's b2MulTransforms.</remarks>
-    public Pose2d TransformPose(Pose2d pose)
+    public Pose2d MoveWith(Pose2d before, Pose2d after)
     {
-        var (x, y) = TransformPoint(new(pose.X, pose.Y));
-        return new(
-            x,
-            y,
-            Theta + pose.Theta,
-            SinTheta * pose.CosTheta + CosTheta * pose.SinTheta,
-            CosTheta * pose.CosTheta - SinTheta * pose.SinTheta);
+        var (x, y) = after.TransformPoint(
+            before.InverseTransformPoint(new(X, Y)));
+        return new(x, y, Theta + (after.Theta - before.Theta));
     }
-
-    /// <summary>Transforms a point from world to local coordinates.</summary>
-    /// <remarks>Based on Unity's Transform.InverseTransformPoint.</remarks>
-    public Point2d InverseTransformPoint(Point2d point)
-    {
-        var deltaX = point.X - X;
-        var deltaY = point.Y - Y;
-        return new(
-            CosTheta * deltaX + SinTheta * deltaY,
-            -SinTheta * deltaX + CosTheta * deltaY);
-    }
-
-    /// <summary>Transforms a pose from world to local coordinates.</summary>
-    /// <remarks>Based on Box2D's b2InvMulTransforms.</remarks>
-    public Pose2d InverseTransformPose(Pose2d pose)
-    {
-        var (x, y) = InverseTransformPoint(new(pose.X, pose.Y));
-        return new(
-            x,
-            y,
-            pose.Theta - Theta,
-            CosTheta * pose.SinTheta - SinTheta * pose.CosTheta,
-            CosTheta * pose.CosTheta + SinTheta * pose.SinTheta);
-    }
-
-    /// <summary>
-    /// Tests whether the positions differ by at most
-    /// <paramref name="linearTolerance"/> along each axis, and the headings by at
-    /// most <paramref name="angularTolerance"/>.
-    /// </summary>
-    /// <remarks>
-    /// Headings that differ by a full turn are equivalent. Follows Drake's
-    /// <c>RigidTransform::IsNearlyEqualTo</c>.
-    /// </remarks>
-    public bool IsNearlyEqualTo(
-        Pose2d other,
-        double linearTolerance,
-        double angularTolerance)
-        => Math.Abs(X - other.X) <= linearTolerance
-            && Math.Abs(Y - other.Y) <= linearTolerance
-            && Math.Abs(NormalizeAngle(Theta - other.Theta)) <= angularTolerance;
-
-    /// <summary>Mirrors the pose across the X-axis.</summary>
-    public Pose2d Mirror()
-        => new(X, -Y, -Theta, -SinTheta, CosTheta);
 
     /// <summary>
     /// Moves the pose along a circular arc of the specified length and turn angle.
@@ -172,14 +109,77 @@ public readonly record struct Pose2d
         };
     }
 
-    /// <summary>
-    /// Moves the pose with a frame from <paramref name="before"/> to
-    /// <paramref name="after"/>, preserving its relative pose.
-    /// </summary>
-    public Pose2d MoveWith(Pose2d before, Pose2d after)
+    /// <summary>Transforms a pose from local to world coordinates.</summary>
+    /// <remarks>Based on Box2D's b2MulTransforms.</remarks>
+    public Pose2d TransformPose(Pose2d pose)
     {
-        var (x, y) = after.TransformPoint(
-            before.InverseTransformPoint(new(X, Y)));
-        return new(x, y, Theta + (after.Theta - before.Theta));
+        var (x, y) = TransformPoint(new(pose.X, pose.Y));
+        return new(
+            x,
+            y,
+            Theta + pose.Theta,
+            SinTheta * pose.CosTheta + CosTheta * pose.SinTheta,
+            CosTheta * pose.CosTheta - SinTheta * pose.SinTheta);
     }
+
+    /// <summary>Transforms a point from local to world coordinates.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Point2d TransformPoint(Point2d point)
+        => new Point2d(X, Y) + TransformDirection(point);
+
+    /// <summary>
+    /// Transforms a direction from local to world coordinates, rotating it
+    /// without translating it.
+    /// </summary>
+    /// <remarks>Based on Unity's Transform.TransformDirection.</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Point2d TransformDirection(Point2d direction)
+        => new(
+            CosTheta * direction.X - SinTheta * direction.Y,
+            SinTheta * direction.X + CosTheta * direction.Y);
+
+    /// <summary>Transforms a pose from world to local coordinates.</summary>
+    /// <remarks>Based on Box2D's b2InvMulTransforms.</remarks>
+    public Pose2d InverseTransformPose(Pose2d pose)
+    {
+        var (x, y) = InverseTransformPoint(new(pose.X, pose.Y));
+        return new(
+            x,
+            y,
+            pose.Theta - Theta,
+            CosTheta * pose.SinTheta - SinTheta * pose.CosTheta,
+            CosTheta * pose.CosTheta + SinTheta * pose.SinTheta);
+    }
+
+    /// <summary>Transforms a point from world to local coordinates.</summary>
+    /// <remarks>Based on Unity's Transform.InverseTransformPoint.</remarks>
+    public Point2d InverseTransformPoint(Point2d point)
+    {
+        var deltaX = point.X - X;
+        var deltaY = point.Y - Y;
+        return new(
+            CosTheta * deltaX + SinTheta * deltaY,
+            -SinTheta * deltaX + CosTheta * deltaY);
+    }
+
+    /// <summary>Mirrors the pose across the X-axis.</summary>
+    public Pose2d Mirror()
+        => new(X, -Y, -Theta, -SinTheta, CosTheta);
+
+    /// <summary>
+    /// Tests whether the positions differ by at most
+    /// <paramref name="linearTolerance"/> along each axis, and the headings by at
+    /// most <paramref name="angularTolerance"/>.
+    /// </summary>
+    /// <remarks>
+    /// Headings that differ by a full turn are equivalent. Follows Drake's
+    /// <c>RigidTransform::IsNearlyEqualTo</c>.
+    /// </remarks>
+    public bool IsNearlyEqualTo(
+        Pose2d other,
+        double linearTolerance,
+        double angularTolerance)
+        => Math.Abs(X - other.X) <= linearTolerance
+            && Math.Abs(Y - other.Y) <= linearTolerance
+            && Math.Abs(NormalizeAngle(Theta - other.Theta)) <= angularTolerance;
 }

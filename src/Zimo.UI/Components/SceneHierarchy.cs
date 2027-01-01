@@ -49,8 +49,13 @@ internal sealed class SceneHierarchy(IEnumerable<string>? expandedPaths)
         }
     }
 
-    public bool IsExpanded(SceneNode node)
-        => node.Children.Count > 0 && _expandedPaths.Contains(node.Path);
+    public void ExpandAncestors(string path)
+    {
+        if (!_nodesByPath.TryGetValue(path, out var node))
+            return;
+        for (var parent = node.Parent; parent is not null; parent = parent.Parent)
+            SetExpanded(parent, true);
+    }
 
     public void SetExpanded(SceneNode node, bool isExpanded)
     {
@@ -63,11 +68,6 @@ internal sealed class SceneHierarchy(IEnumerable<string>? expandedPaths)
             Version++;
     }
 
-    public void ExpandAncestors(string path)
-    {
-        if (!_nodesByPath.TryGetValue(path, out var node))
-            return;
-        for (var parent = node.Parent; parent is not null; parent = parent.Parent)
-            SetExpanded(parent, true);
-    }
+    public bool IsExpanded(SceneNode node)
+        => node.Children.Count > 0 && _expandedPaths.Contains(node.Path);
 }

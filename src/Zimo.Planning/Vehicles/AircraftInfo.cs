@@ -40,15 +40,15 @@ public readonly record struct AircraftInfo
     }
 
     /// <summary>
+    /// Returns the towed gear position for the specified aircraft pose.
+    /// </summary>
+    public Point2d GetCouplingPoint(Pose2d aircraftPose)
+        => aircraftPose.TransformPoint(new(Wheelbase, 0));
+
+    /// <summary>
     /// Tests whether the normalized towing angle lies within the aircraft's limit.
     /// </summary>
     /// <remarks>Angles are normalized to [-pi, pi] radians.</remarks>
     internal bool IsTowingAngleWithinLimits(double towingAngle)
         => Math.Abs(Pose2d.NormalizeAngle(towingAngle)) <= MaxTowingAngle;
-
-    /// <summary>
-    /// Returns the towed gear position for the specified aircraft pose.
-    /// </summary>
-    public Point2d GetCouplingPoint(Pose2d aircraftPose)
-        => aircraftPose.TransformPoint(new(Wheelbase, 0));
 }
